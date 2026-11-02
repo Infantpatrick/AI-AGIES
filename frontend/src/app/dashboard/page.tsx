@@ -1,0 +1,99 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import ProtectedRoute from "@/components/protected-route";
+import TaskManager from "@/components/tasks/task-manager";
+import { useAuth } from "@/contexts/auth-context";
+
+export default function DashboardPage() {
+  const { user, logout } = useAuth();
+  const router = useRouter();
+
+  const handleLogout = async () => {
+    await logout();
+    router.push("/login");
+  };
+
+  return (
+    <ProtectedRoute>
+      <main className="flex-1 flex flex-col px-4 py-8 max-w-4xl mx-auto w-full gap-8">
+        {/* Header */}
+        <div className="flex items-center justify-between pb-4 border-b border-border/50">
+          <div>
+            <h1 className="text-2xl font-bold text-gradient">Dashboard</h1>
+            <p className="text-sm text-muted mt-1">
+              Welcome back,{" "}
+              <span className="text-foreground font-medium">{user?.email}</span>
+            </p>
+          </div>
+          <button
+            onClick={handleLogout}
+            className="text-sm text-muted hover:text-foreground transition-colors px-3 py-1.5 rounded-lg hover:bg-surface-hover border border-border/40"
+          >
+            Sign out
+          </button>
+        </div>
+
+        {/* Phase 3: Task & Deadline Manager */}
+        <section aria-labelledby="tasks-section" className="flex flex-col gap-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 id="tasks-section" className="text-lg font-bold text-foreground">
+                Tasks & Deadlines
+              </h2>
+              <p className="text-xs text-muted">
+                AI-guided quick-add, subtasks, recurrence, and deadline management.
+              </p>
+            </div>
+          </div>
+
+          <TaskManager />
+        </section>
+
+        {/* Upcoming Phase Roadmap Preview */}
+        <div className="pt-6 border-t border-border/40">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted mb-3">
+            System Capabilities
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {[
+              {
+                icon: "💬",
+                title: "AI Chat",
+                description: "Contextual assistant with consent-first actions",
+                phase: "Phase 4",
+              },
+              {
+                icon: "📄",
+                title: "Documents & Notes",
+                description: "RAG intelligence with source citations",
+                phase: "Phase 5",
+              },
+              {
+                icon: "🧠",
+                title: "Transparent Memory",
+                description: "User-controlled, inspectable context store",
+                phase: "Phase 6",
+              },
+            ].map((feature) => (
+              <div
+                key={feature.title}
+                className="glass rounded-xl p-4 flex flex-col gap-1.5 opacity-65"
+              >
+                <div className="text-xl">{feature.icon}</div>
+                <h4 className="font-medium text-xs text-foreground">{feature.title}</h4>
+                <p className="text-[11px] text-muted">{feature.description}</p>
+                <span className="text-[10px] text-primary/70 mt-auto pt-2">{feature.phase}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Phase indicator footer */}
+        <p className="text-center text-xs text-muted/50 pb-4">
+          AGEIS v0.1.0 — Phase 3: Task and Deadline Manager verified
+        </p>
+      </main>
+    </ProtectedRoute>
+  );
+}

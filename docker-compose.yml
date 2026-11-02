@@ -1,0 +1,70 @@
+# AGEIS — Local Development Stack
+# Usage: docker compose up --build
+
+services:
+  # === Backend (FastAPI) ===
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ageis-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_NAME=AGEIS
+      - APP_ENV=development
+      - DEBUG=true
+      - SECRET_KEY=docker-dev-secret-key-change-in-production
+      - DATABASE_URL=sqlite+aiosqlite:///./ageis.db
+      - CORS_ORIGINS=["http://localhost:3000"]
+      - LLM_PROVIDER=mock
+      - EMBEDDER_PROVIDER=mock
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=json
+    volumes:
+      - ./backend:/app
+      - backend-data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # === Frontend (Next.js) ===
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: ageis-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # === PostgreSQL (optional — uncomment for Postgres dev) ===
+  # postgres:
+  #   image: postgres:16-alpine
+  #   container_name: ageis-postgres
+  #   ports:
+  #     - "5432:5432"
+  #   environment:
+  #     - POSTGRES_USER=ageis
+  #     - POSTGRES_PASSWORD=ageis_dev_password
+  #     - POSTGRES_DB=ageis
+  #   volumes:
+  #     - postgres-data:/var/lib/postgresql/data
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "pg_isready -U ageis"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+
+volumes:
+  backend-data:
+  # postgres-data:
