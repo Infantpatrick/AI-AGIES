@@ -8,132 +8,147 @@ import ChatSidebar from "@/components/chat/chat-sidebar";
 import ChatWindow from "@/components/chat/chat-window";
 import { useAuth } from "@/contexts/auth-context";
 
+type Section = "chat" | "tasks";
+
+const NAV = [
+  { id: "chat" as Section, icon: "💬", label: "AI Chat", badge: "Live" },
+  { id: "tasks" as Section, icon: "📋", label: "Tasks", badge: "Live" },
+];
+
+const COMING_SOON = [
+  { icon: "📄", label: "Documents", phase: "Phase 5" },
+  { icon: "🧠", label: "Memory", phase: "Phase 6" },
+];
+
 export default function DashboardPage() {
   const { user, logout } = useAuth();
   const router = useRouter();
-
-  // Chat state
+  const [section, setSection] = useState<Section>("chat");
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [sidebarRefresh, setSidebarRefresh] = useState(0);
 
-  const handleLogout = async () => {
-    await logout();
-    router.push("/login");
-  };
-
-  const handleNewChat = useCallback(() => {
-    setActiveConvId(null);
-  }, []);
-
-  const handleConversationCreated = useCallback((id: string) => {
+  const handleLogout = async () => { await logout(); router.push("/login"); };
+  const handleNewChat = useCallback(() => setActiveConvId(null), []);
+  const handleConvCreated = useCallback((id: string) => {
     setActiveConvId(id);
     setSidebarRefresh((n) => n + 1);
   }, []);
 
-  const handleSelectConv = useCallback((id: string) => {
-    setActiveConvId(id);
-  }, []);
+  const initials = user?.email?.slice(0, 2).toUpperCase() ?? "??";
 
   return (
     <ProtectedRoute>
-      <main className="flex-1 flex flex-col px-4 py-8 max-w-5xl mx-auto w-full gap-8">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-border/50">
-          <div>
-            <h1 className="text-2xl font-bold text-gradient">Dashboard</h1>
-            <p className="text-sm text-muted mt-1">
-              Welcome back,{" "}
-              <span className="text-foreground font-medium">{user?.email}</span>
-            </p>
-          </div>
-          <button
-            onClick={handleLogout}
-            className="text-sm text-muted hover:text-foreground transition-colors px-3 py-1.5 rounded-lg hover:bg-surface-hover border border-border/40"
-          >
-            Sign out
-          </button>
-        </div>
+      <div className="app-shell">
 
-        {/* Phase 4: AI Chat */}
-        <section aria-labelledby="chat-section" className="flex flex-col gap-4">
-          <div>
-            <h2 id="chat-section" className="text-lg font-bold text-foreground">
-              AI Chat
-            </h2>
-            <p className="text-xs text-muted">
-              Streaming AI assistant with conversation history. Powered by AGEIS.
-            </p>
+        {/* ── Sidebar ───────────────────────────────────── */}
+        <aside className="sidebar">
+          {/* Brand */}
+          <div className="flex items-center gap-2.5 px-4 py-4" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center glow" style={{ background: "rgba(99,102,241,0.15)", border: "1px solid rgba(99,102,241,0.3)", flexShrink: 0 }}>
+              <svg className="w-3.5 h-3.5" style={{ color: "var(--brand-400)" }} fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" />
+              </svg>
+            </div>
+            <span className="font-bold text-sm text-gradient">AGEIS</span>
           </div>
 
-          {/* Chat panel */}
-          <div className="flex h-[520px] rounded-xl border border-border/40 overflow-hidden bg-background">
-            <ChatSidebar
-              activeId={activeConvId}
-              onSelect={handleSelectConv}
-              onNew={handleNewChat}
-              refreshTrigger={sidebarRefresh}
-            />
-            <ChatWindow
-              conversationId={activeConvId}
-              onConversationCreated={handleConversationCreated}
-            />
-          </div>
-        </section>
+          {/* Nav */}
+          <nav className="flex-1 overflow-y-auto px-2 py-3">
+            <div className="text-xs font-semibold px-2 mb-2" style={{ color: "var(--text-muted)", letterSpacing: "0.08em" }}>WORKSPACE</div>
+            {NAV.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setSection(item.id)}
+                className={`nav-item w-full text-left mb-0.5 ${section === item.id ? "active" : ""}`}
+              >
+                <span className="text-base w-5 text-center">{item.icon}</span>
+                <span className="flex-1">{item.label}</span>
+                <span className="text-xs px-1.5 py-0.5 rounded" style={{ background: "rgba(99,102,241,0.12)", color: "var(--brand-400)", fontSize: 10, fontWeight: 600 }}>
+                  {item.badge}
+                </span>
+              </button>
+            ))}
 
-        {/* Phase 3: Task & Deadline Manager */}
-        <section aria-labelledby="tasks-section" className="flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 id="tasks-section" className="text-lg font-bold text-foreground">
-                Tasks &amp; Deadlines
-              </h2>
-              <p className="text-xs text-muted">
-                AI-guided quick-add, subtasks, recurrence, and deadline management.
-              </p>
+            <div className="text-xs font-semibold px-2 mb-2 mt-5" style={{ color: "var(--text-muted)", letterSpacing: "0.08em" }}>COMING SOON</div>
+            {COMING_SOON.map((item) => (
+              <div key={item.label} className="nav-item opacity-40 cursor-not-allowed select-none">
+                <span className="text-base w-5 text-center">{item.icon}</span>
+                <span className="flex-1">{item.label}</span>
+                <span className="text-xs" style={{ color: "var(--text-muted)", fontSize: 10 }}>{item.phase}</span>
+              </div>
+            ))}
+          </nav>
+
+          {/* User profile strip */}
+          <div style={{ borderTop: "1px solid var(--border-subtle)", padding: "12px 10px" }}>
+            <div className="flex items-center gap-2.5 px-2">
+              <div className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0" style={{ background: "rgba(99,102,241,0.2)", color: "var(--brand-400)", border: "1px solid rgba(99,102,241,0.3)" }}>
+                {initials}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-xs font-medium truncate" style={{ color: "var(--text-primary)" }}>{user?.email}</div>
+                <div className="text-xs" style={{ color: "var(--text-muted)" }}>Free plan</div>
+              </div>
+              <button onClick={handleLogout} title="Sign out" className="p-1.5 rounded-lg transition-colors" style={{ color: "var(--text-muted)" }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; e.currentTarget.style.color = "var(--color-danger)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "var(--text-muted)"; }}>
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15M12 9l-3 3m0 0 3 3m-3-3h12.75" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        {/* ── Main Area ─────────────────────────────────── */}
+        <div className="main-area flex flex-col h-full">
+
+          {/* Top bar */}
+          <div className="topbar flex-shrink-0">
+            <div className="flex items-center gap-2 flex-1 min-w-0">
+              <span className="text-lg">{section === "chat" ? "💬" : "📋"}</span>
+              <div className="min-w-0">
+                <h1 className="text-sm font-semibold truncate" style={{ color: "var(--text-primary)" }}>
+                  {section === "chat" ? "AI Chat" : "Tasks & Deadlines"}
+                </h1>
+                <p className="text-xs truncate" style={{ color: "var(--text-muted)" }}>
+                  {section === "chat" ? "Streaming AI with conversation history" : "Natural language task management"}
+                </p>
+              </div>
             </div>
           </div>
 
-          <TaskManager />
-        </section>
+          {/* Section content */}
+          <div className="flex-1 overflow-hidden">
 
-        {/* System capabilities footer */}
-        <div className="pt-6 border-t border-border/40">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted mb-3">
-            Coming Next
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {[
-              {
-                icon: "📄",
-                title: "Documents & Notes",
-                description: "RAG intelligence with source citations",
-                phase: "Phase 5",
-              },
-              {
-                icon: "🧠",
-                title: "Transparent Memory",
-                description: "User-controlled, inspectable context store",
-                phase: "Phase 6",
-              },
-            ].map((feature) => (
-              <div
-                key={feature.title}
-                className="glass rounded-xl p-4 flex flex-col gap-1.5 opacity-65"
-              >
-                <div className="text-xl">{feature.icon}</div>
-                <h4 className="font-medium text-xs text-foreground">{feature.title}</h4>
-                <p className="text-[11px] text-muted">{feature.description}</p>
-                <span className="text-[10px] text-primary/70 mt-auto pt-2">{feature.phase}</span>
+            {/* Chat Section */}
+            {section === "chat" && (
+              <div className="flex h-full">
+                {/* Conversation sidebar inside main area */}
+                <div style={{ width: 220, flexShrink: 0, borderRight: "1px solid var(--border-subtle)", background: "var(--bg-surface)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+                  <ChatSidebar
+                    activeId={activeConvId}
+                    onSelect={setActiveConvId}
+                    onNew={handleNewChat}
+                    refreshTrigger={sidebarRefresh}
+                  />
+                </div>
+                {/* Chat window */}
+                <div className="flex-1 flex flex-col overflow-hidden" style={{ background: "var(--bg-base)" }}>
+                  <ChatWindow conversationId={activeConvId} onConversationCreated={handleConvCreated} />
+                </div>
               </div>
-            ))}
+            )}
+
+            {/* Tasks Section */}
+            {section === "tasks" && (
+              <div className="overflow-y-auto h-full px-6 py-6">
+                <TaskManager />
+              </div>
+            )}
           </div>
         </div>
-
-        {/* Phase indicator footer */}
-        <p className="text-center text-xs text-muted/50 pb-4">
-          AGEIS v0.1.0 — Phase 4: AI Chat (SSE streaming) ✓
-        </p>
-      </main>
+      </div>
     </ProtectedRoute>
   );
 }

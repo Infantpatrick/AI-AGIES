@@ -16,14 +16,12 @@ export default function ChatInput({ onSend, disabled = false }: ChatInputProps) 
     if (!trimmed || disabled) return;
     onSend(trimmed);
     setText("");
-    // Reset textarea height
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Send on Enter (without Shift); Ctrl+Enter also sends
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSend();
@@ -38,8 +36,8 @@ export default function ChatInput({ onSend, disabled = false }: ChatInputProps) 
   };
 
   return (
-    <div className="border-t border-border/40 p-3 bg-surface/80 backdrop-blur-sm">
-      <div className="flex items-end gap-2">
+    <div style={{ padding: "16px 20px", borderTop: "1px solid var(--border-subtle)", background: "var(--bg-surface)" }}>
+      <div className="flex items-end gap-3 max-w-3xl mx-auto">
         <textarea
           ref={textareaRef}
           value={text}
@@ -47,30 +45,45 @@ export default function ChatInput({ onSend, disabled = false }: ChatInputProps) 
           onKeyDown={handleKeyDown}
           onInput={handleInput}
           disabled={disabled}
-          placeholder={disabled ? "Generating…" : "Message AGEIS… (Enter to send, Shift+Enter for newline)"}
+          placeholder={disabled ? "Generating response…" : "Message AGEIS… (Enter to send, Shift+Enter for newline)"}
           rows={1}
-          className="flex-1 resize-none bg-background border border-border/40 rounded-xl px-4 py-2.5 text-sm text-foreground placeholder:text-muted outline-none focus:border-primary/50 transition-colors disabled:opacity-50"
+          className="flex-1 resize-none rounded-xl px-4 py-3 text-sm"
+          style={{
+            background: "var(--bg-elevated)",
+            border: "1px solid var(--border-muted)",
+            color: "var(--text-primary)",
+            outline: "none",
+            transition: "border-color 0.2s",
+            lineHeight: 1.5,
+          }}
+          onFocus={(e) => { e.target.style.borderColor = "var(--brand-500)"; }}
+          onBlur={(e) => { e.target.style.borderColor = "var(--border-muted)"; }}
         />
         <button
           onClick={handleSend}
           disabled={disabled || !text.trim()}
-          className="flex-shrink-0 h-10 w-10 rounded-xl bg-primary text-white flex items-center justify-center hover:bg-primary/80 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-          title="Send"
+          className="flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center transition-all"
+          style={{
+            background: disabled || !text.trim() ? "var(--bg-elevated)" : "var(--brand-500)",
+            border: "1px solid",
+            borderColor: disabled || !text.trim() ? "var(--border-muted)" : "var(--brand-500)",
+            color: disabled || !text.trim() ? "var(--text-muted)" : "white",
+            cursor: disabled || !text.trim() ? "not-allowed" : "pointer",
+          }}
+          title="Send message"
         >
           {disabled ? (
-            <span className="text-xs animate-pulse">…</span>
+            <span className="w-4 h-4 border-2 rounded-full animate-spin" style={{ borderColor: "var(--text-muted)", borderTopColor: "transparent" }} />
           ) : (
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              className="w-4 h-4"
-            >
+            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
               <path d="M3.478 2.405a.75.75 0 00-.926.94l2.432 7.905H13.5a.75.75 0 010 1.5H4.984l-2.432 7.905a.75.75 0 00.926.94 60.519 60.519 0 0018.445-8.986.75.75 0 000-1.218A60.517 60.517 0 003.478 2.405z" />
             </svg>
           )}
         </button>
       </div>
+      <p className="text-center mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
+        Enter to send · Shift+Enter for newline
+      </p>
     </div>
   );
 }

@@ -2,11 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  checkHealth,
-  type HealthResponse,
-  ApiClientError,
-} from "@/lib/api-client";
+import { checkHealth, type HealthResponse, ApiClientError } from "@/lib/api-client";
 import { useAuth } from "@/contexts/auth-context";
 
 type ConnectionStatus = "checking" | "connected" | "disconnected";
@@ -21,218 +17,132 @@ export default function HomePage() {
     const check = async () => {
       try {
         const data = await checkHealth();
-        if (mounted) {
-          setHealth(data);
-          setStatus("connected");
-        }
+        if (mounted) { setHealth(data); setStatus("connected"); }
       } catch (err) {
-        if (err instanceof ApiClientError) {
-          console.error("API error:", err.detail);
-        }
+        if (err instanceof ApiClientError) console.error("API error:", err.detail);
         if (mounted) setStatus("disconnected");
       }
     };
     void check();
     const interval = setInterval(check, 30000);
-    return () => {
-      mounted = false;
-      clearInterval(interval);
-    };
+    return () => { mounted = false; clearInterval(interval); };
   }, []);
 
   return (
-    <div className="min-h-screen flex flex-col bg-background text-foreground relative overflow-hidden">
-      {/* Background ambient glow */}
-      <div className="absolute inset-0 pointer-events-none">
-        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/10 rounded-full blur-3xl" />
-        <div className="absolute bottom-1/4 right-1/4 w-80 h-80 bg-purple-500/10 rounded-full blur-3xl" />
-      </div>
-
-      {/* Top Navigation Bar */}
-      <header className="relative z-20 w-full border-b border-border/40 bg-surface/50 backdrop-blur-md">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-primary/20 flex items-center justify-center border border-primary/30">
-              <span className="text-primary font-bold text-lg">A</span>
+    <div className="min-h-screen flex flex-col" style={{ background: "var(--bg-base)", color: "var(--text-primary)" }}>
+      {/* NAV */}
+      <nav style={{ background: "rgba(13,17,23,0.9)", borderBottom: "1px solid var(--border-subtle)", backdropFilter: "blur(16px)" }} className="sticky top-0 z-30">
+        <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg flex items-center justify-center glow" style={{ background: "rgba(99,102,241,0.15)", border: "1px solid rgba(99,102,241,0.3)" }}>
+              <svg className="w-4 h-4" style={{ color: "var(--brand-400)" }} fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" />
+              </svg>
             </div>
-            <span className="text-xl font-bold tracking-tight text-gradient">
-              AGEIS
-            </span>
+            <span className="font-bold text-base tracking-tight text-gradient">AGEIS</span>
           </div>
 
-          <div className="flex items-center gap-4">
-            {/* Backend connection pill */}
-            <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs glass">
-              <span className="relative flex h-2 w-2">
-                {status === "checking" && (
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-warning animate-ping" />
-                )}
-                {status === "connected" && (
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-success" />
-                )}
-                {status === "disconnected" && (
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-danger" />
-                )}
-              </span>
-              <span className="text-muted">
-                {status === "checking" && "Connecting..."}
-                {status === "connected" && `API Online (${health?.status ?? "ok"})`}
-                {status === "disconnected" && "API Offline"}
-              </span>
+          <div className="flex items-center gap-3">
+            {/* API status pill */}
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1 rounded-full text-xs" style={{ background: "var(--bg-elevated)", border: "1px solid var(--border-subtle)", color: "var(--text-secondary)" }}>
+              <span className={`status-dot ${status === "connected" ? "online" : status === "disconnected" ? "offline" : "loading"}`} />
+              {status === "connected" ? `API · ${health?.status ?? "ok"}` : status === "checking" ? "Connecting…" : "API offline"}
             </div>
 
-            {/* Auth CTA buttons */}
-            {!authLoading && user ? (
-              <div className="flex items-center gap-3">
-                <span className="text-xs text-muted hidden md:inline">
-                  {user.email}
-                </span>
-                <Link
-                  href="/dashboard"
-                  className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-white text-sm font-medium transition-colors shadow-sm"
-                >
-                  Dashboard →
-                </Link>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <Link
-                  href="/login"
-                  className="px-4 py-2 rounded-lg text-sm text-muted hover:text-foreground hover:bg-surface-hover transition-colors"
-                >
-                  Sign In
-                </Link>
-                <Link
-                  href="/register"
-                  className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-white text-sm font-medium transition-colors shadow-sm"
-                >
-                  Get Started
-                </Link>
-              </div>
+            {!authLoading && (
+              user ? (
+                <Link href="/dashboard" className="btn btn-primary btn-sm">Dashboard →</Link>
+              ) : (
+                <>
+                  <Link href="/login" className="btn btn-ghost btn-sm">Sign in</Link>
+                  <Link href="/register" className="btn btn-primary btn-sm">Get Started</Link>
+                </>
+              )
             )}
           </div>
         </div>
-      </header>
+      </nav>
 
-      {/* Main Hero content */}
-      <main className="flex-1 flex flex-col items-center justify-center px-4 py-12 relative z-10 text-center max-w-4xl mx-auto my-auto w-full">
-        {/* Floating Logo Badge */}
-        <div className="mb-6 animate-float">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl glass glow">
-            <svg
-              className="w-8 h-8 text-primary"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth={1.5}
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.455 2.456L21.75 6l-1.036.259a3.375 3.375 0 0 0-2.455 2.456ZM16.894 20.567 16.5 21.75l-.394-1.183a2.25 2.25 0 0 0-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 0 0 1.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 0 0 1.423 1.423l1.183.394-1.183.394a2.25 2.25 0 0 0-1.423 1.423Z"
-              />
-            </svg>
+      {/* HERO */}
+      <main className="flex-1 flex flex-col items-center justify-center px-6 py-20 text-center relative overflow-hidden">
+        {/* Background blobs */}
+        <div className="absolute inset-0 pointer-events-none overflow-hidden">
+          <div className="absolute top-1/3 left-1/4 w-[500px] h-[500px] rounded-full blur-3xl" style={{ background: "rgba(99,102,241,0.06)" }} />
+          <div className="absolute bottom-1/4 right-1/4 w-[400px] h-[400px] rounded-full blur-3xl" style={{ background: "rgba(139,92,246,0.05)" }} />
+        </div>
+
+        <div className="relative z-10 max-w-3xl mx-auto">
+          {/* Logo */}
+          <div className="mb-8 animate-float flex justify-center">
+            <div className="w-16 h-16 rounded-2xl flex items-center justify-center glow" style={{ background: "rgba(99,102,241,0.12)", border: "1px solid rgba(99,102,241,0.25)" }}>
+              <svg className="w-8 h-8" style={{ color: "var(--brand-400)" }} fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.455 2.456L21.75 6l-1.036.259a3.375 3.375 0 0 0-2.455 2.456Z" />
+              </svg>
+            </div>
           </div>
-        </div>
 
-        <h1 className="text-4xl sm:text-6xl font-bold tracking-tight mb-4">
-          <span className="text-gradient">AGEIS</span>
-        </h1>
-        <p className="text-lg sm:text-xl text-foreground/90 font-medium mb-3">
-          AI-Guided Executive Intelligence System
-        </p>
-        <p className="text-sm sm:text-base text-muted mb-8 max-w-lg mx-auto leading-relaxed">
-          Your personal executive assistant with streaming AI chat, intelligent deadline management, and goal decomposition.
-        </p>
+          {/* Version badge */}
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs mb-6" style={{ background: "rgba(99,102,241,0.1)", border: "1px solid rgba(99,102,241,0.2)", color: "var(--brand-400)" }}>
+            <span className="status-dot online" style={{ width: 5, height: 5 }} />
+            Phase 4 Live — AI Chat &amp; Tasks
+          </div>
 
-        {/* Primary Call to Action */}
-        <div className="flex flex-wrap items-center justify-center gap-4 mb-12">
-          {!authLoading && user ? (
-            <Link
-              href="/dashboard"
-              className="px-8 py-3.5 rounded-xl bg-primary hover:bg-primary-hover text-white font-medium text-base transition-all shadow-lg shadow-primary/20 hover:shadow-primary/30 flex items-center gap-2"
-            >
-              <span>Go to Dashboard</span>
-              <span>→</span>
-            </Link>
-          ) : (
-            <>
-              <Link
-                href="/register"
-                className="px-8 py-3.5 rounded-xl bg-primary hover:bg-primary-hover text-white font-medium text-base transition-all shadow-lg shadow-primary/20 hover:shadow-primary/30 flex items-center gap-2"
-              >
-                <span>Get Started Free</span>
-                <span>→</span>
+          <h1 className="text-5xl sm:text-6xl font-bold tracking-tight mb-5">
+            <span className="text-gradient">AGEIS</span>
+          </h1>
+          <p className="text-lg sm:text-xl mb-4" style={{ color: "var(--text-primary)", fontWeight: 500 }}>
+            AI-Guided Executive Intelligence System
+          </p>
+          <p className="text-sm sm:text-base mb-10 max-w-xl mx-auto leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+            Streaming AI chat, natural language task management, goal decomposition, and intelligent deadline tracking — all in one focused workspace.
+          </p>
+
+          {/* CTAs */}
+          <div className="flex flex-wrap items-center justify-center gap-4 mb-16">
+            {!authLoading && (
+              user ? (
+                <Link href="/dashboard" className="btn btn-primary" style={{ padding: "12px 28px", fontSize: 15 }}>
+                  Open Dashboard →
+                </Link>
+              ) : (
+                <>
+                  <Link href="/register" className="btn btn-primary" style={{ padding: "12px 28px", fontSize: 15 }}>
+                    Get Started Free
+                  </Link>
+                  <Link href="/login" className="btn btn-ghost" style={{ padding: "12px 28px", fontSize: 15 }}>
+                    Sign In
+                  </Link>
+                </>
+              )
+            )}
+          </div>
+
+          {/* Feature grid */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {[
+              { icon: "💬", label: "AI Chat", desc: "SSE streaming", status: "Live", href: "/dashboard" },
+              { icon: "📋", label: "Task Manager", desc: "NL quick-add", status: "Live", href: "/dashboard" },
+              { icon: "📄", label: "Documents", desc: "RAG pipeline", status: "Phase 5", href: "#" },
+              { icon: "🧠", label: "Memory", desc: "Context store", status: "Phase 6", href: "#" },
+            ].map((f) => (
+              <Link key={f.label} href={f.href} className="card card-hover p-4 text-left flex flex-col gap-3 fade-in" style={{ cursor: f.href === "#" ? "default" : "pointer" }}>
+                <span className="text-2xl">{f.icon}</span>
+                <div>
+                  <div className="text-sm font-semibold mb-0.5" style={{ color: "var(--text-primary)" }}>{f.label}</div>
+                  <div className="text-xs" style={{ color: "var(--text-muted)" }}>{f.desc}</div>
+                </div>
+                <span className="text-xs font-mono" style={{ color: f.status === "Live" ? "var(--brand-400)" : "var(--text-muted)" }}>
+                  {f.status === "Live" ? "✓ " : ""}{f.status}
+                </span>
               </Link>
-              <Link
-                href="/login"
-                className="px-8 py-3.5 rounded-xl glass hover:bg-surface-hover text-foreground font-medium text-base transition-colors border border-border/60"
-              >
-                Sign In
-              </Link>
-            </>
-          )}
-        </div>
-
-        {/* Feature Cards with Live Links */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 w-full max-w-3xl mb-8">
-          {[
-            {
-              icon: "💬",
-              label: "AI Chat",
-              desc: "SSE streaming intelligence",
-              badge: "Phase 4 Live",
-              href: "/dashboard",
-            },
-            {
-              icon: "📋",
-              label: "Tasks & Deadlines",
-              desc: "NL quick-add & subtasks",
-              badge: "Phase 3 Live",
-              href: "/dashboard",
-            },
-            {
-              icon: "📄",
-              label: "Documents",
-              desc: "Knowledge RAG pipeline",
-              badge: "Phase 5",
-              href: "#",
-            },
-            {
-              icon: "🧠",
-              label: "Transparent Memory",
-              desc: "Inspectable context store",
-              badge: "Phase 6",
-              href: "#",
-            },
-          ].map((feature) => (
-            <Link
-              key={feature.label}
-              href={feature.href}
-              className="glass rounded-xl p-4 hover:bg-surface-hover transition-all duration-300 text-left flex flex-col justify-between group border border-border/40 hover:border-primary/40"
-            >
-              <div>
-                <div className="text-2xl mb-2 group-hover:scale-110 transition-transform duration-300">
-                  {feature.icon}
-                </div>
-                <div className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
-                  {feature.label}
-                </div>
-                <div className="text-xs text-muted mt-1 leading-snug">
-                  {feature.desc}
-                </div>
-              </div>
-              <span className="text-[10px] text-primary/80 font-mono mt-3 uppercase tracking-wider">
-                {feature.badge}
-              </span>
-            </Link>
-          ))}
+            ))}
+          </div>
         </div>
       </main>
 
-      {/* Footer */}
-      <footer className="relative z-10 w-full py-4 text-center text-xs text-muted/60 border-t border-border/30 bg-surface/30">
-        AGEIS v0.1.0 — Phase 4: AI Chat &amp; Task Manager Live
+      {/* FOOTER */}
+      <footer className="py-4 text-center text-xs" style={{ color: "var(--text-muted)", borderTop: "1px solid var(--border-subtle)" }}>
+        AGEIS v0.1.0 — Phases 1–4 complete · Built with FastAPI + Next.js
       </footer>
     </div>
   );
