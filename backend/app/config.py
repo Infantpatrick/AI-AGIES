@@ -47,6 +47,17 @@ class Settings(BaseSettings):
     groq_api_key: str | None = None
     gemini_api_key: str | None = None
 
+    # LLM model names
+    groq_model: str = "llama-3.3-70b-versatile"
+    gemini_model: str = "gemini-1.5-flash"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "llama3.2:latest"
+
+    # Chat settings
+    chat_max_tokens: int = 1024
+    chat_temperature: float = 0.7
+    chat_context_messages: int = 20  # max messages kept in context window
+
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     log_format: Literal["json", "console"] = "json"

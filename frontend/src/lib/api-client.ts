@@ -341,3 +341,159 @@ export async function planGoal(goal: string, deadline?: string, totalEstimateMin
 export async function replanOverdue(taskIds?: string[]): Promise<ReplanResponse> {
   return apiClient.post<ReplanResponse>("/tasks/replan", { task_ids: taskIds });
 }
+
+// === Chat (Phase 4) ===
+
+export interface ConversationResponse {
+  id: string;
+  user_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+}
+
+export interface ChatMessageResponse {
+  id: string;
+  conversation_id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  model: string | null;
+  tokens_prompt: number | null;
+  tokens_completion: number | null;
+  latency_ms: number | null;
+  created_at: string;
+}
+
+export interface ConversationDetailResponse {
+  id: string;
+  user_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  messages: ChatMessageResponse[];
+}
+
+/** List all conversations for current user, newest first. */
+export async function listConversations(): Promise<ConversationResponse[]> {
+  return apiClient.get<ConversationResponse[]>("/chat/conversations");
+}
+
+/** Get a single conversation with all its messages. */
+export async function getConversation(id: string): Promise<ConversationDetailResponse> {
+  return apiClient.get<ConversationDetailResponse>(`/chat/conversations/${id}`);
+}
+
+/** Rename a conversation. */
+export async function renameConversation(id: string, title: string): Promise<ConversationResponse> {
+  return apiClient.patch<ConversationResponse>(`/chat/conversations/${id}`, { title });
+}
+
+/** Delete a conversation and all its messages. */
+export async function deleteConversation(id: string): Promise<void> {
+  return apiClient.delete<void>(`/chat/conversations/${id}`);
+}
+
+/**
+ * Stream a chat message via SSE.
+ * Calls onToken for each text chunk, onDone with metadata when complete,
+ * onError on failure. Returns an AbortController to cancel the stream.
+ */
+export function streamChat(
+  message: string,
+  conversationId: string | null,
+  onToken: (text: string) => void,
+  onDone: (meta: { conversation_id: string; latency_ms: number }) => void,
+  onError: (detail: string) => void
+): AbortController {
+  const controller = new AbortController();
+
+  const run = async () => {
+    const body = JSON.stringify({
+      message,
+      conversation_id: conversationId ?? undefined,
+    });
+
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE_URL}/chat/stream`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": "ageis",
+        },
+        credentials: "include",
+        body,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        onError("Connection failed. Please try again.");
+      }
+      return;
+    }
+
+    if (!response.ok) {
+      let detail = `HTTP ${response.status}`;
+      try {
+        const errBody = (await response.json()) as { detail?: string };
+        if (errBody.detail) detail = errBody.detail;
+      } catch {
+        // ignore
+      }
+      onError(detail);
+      return;
+    }
+
+    const reader = response.body?.getReader();
+    if (!reader) {
+      onError("Stream unavailable.");
+      return;
+    }
+
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+
+        let eventType = "";
+        for (const line of lines) {
+          if (line.startsWith("event: ")) {
+            eventType = line.slice(7).trim();
+          } else if (line.startsWith("data: ")) {
+            const data = line.slice(6).trim();
+            try {
+              const parsed = JSON.parse(data) as Record<string, unknown>;
+              if (eventType === "token") {
+                onToken((parsed.text as string) ?? "");
+              } else if (eventType === "done") {
+                onDone(parsed as { conversation_id: string; latency_ms: number });
+              } else if (eventType === "error") {
+                onError((parsed.detail as string) ?? "AI error.");
+              }
+            } catch {
+              // ignore malformed SSE line
+            }
+            eventType = "";
+          }
+        }
+      }
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        onError("Stream interrupted.");
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  };
+
+  void run();
+  return controller;
+}

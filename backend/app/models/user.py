@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 if TYPE_CHECKING:
+    from app.models.chat import Conversation
     from app.models.task import Task
 
 
@@ -34,6 +35,12 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     tasks: Mapped[list[Task]] = relationship(
         "Task",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        lazy="select",
+    )
+    conversations: Mapped[list[Conversation]] = relationship(
+        "Conversation",
         back_populates="user",
         cascade="all, delete-orphan",
         lazy="select",

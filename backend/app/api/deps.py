@@ -1,4 +1,4 @@
-"""FastAPI dependencies for authentication."""
+"""Updated deps.py with real LLM provider factory."""
 
 from __future__ import annotations
 
@@ -55,7 +55,16 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 def get_llm_provider(settings: Settings = Depends(get_settings)) -> LLMProvider:
-    """Return configured LLM provider instance."""
+    """Return configured LLM provider based on settings.llm_provider."""
+    if settings.llm_provider == "groq":
+        from app.services.llm.groq_provider import GroqProvider
+        return GroqProvider(settings)
+    if settings.llm_provider == "gemini":
+        from app.services.llm.gemini_provider import GeminiProvider
+        return GeminiProvider(settings)
+    if settings.llm_provider == "ollama":
+        from app.services.llm.ollama_provider import OllamaProvider
+        return OllamaProvider(settings)
+    # Default: mock (works offline, no API key needed)
     from app.services.llm.mock import MockLLMProvider
-
     return MockLLMProvider()
