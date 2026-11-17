@@ -2,6 +2,15 @@
 
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  MessageSquare,
+  CheckSquare,
+  FileText,
+  Brain,
+  LogOut,
+  Sparkles,
+  Lock,
+} from "lucide-react";
 import ProtectedRoute from "@/components/protected-route";
 import TaskManager from "@/components/tasks/task-manager";
 import ChatSidebar from "@/components/chat/chat-sidebar";
@@ -11,13 +20,13 @@ import { useAuth } from "@/contexts/auth-context";
 type Section = "chat" | "tasks";
 
 const NAV = [
-  { id: "chat" as Section, icon: "💬", label: "AI Chat", badge: "Live" },
-  { id: "tasks" as Section, icon: "📋", label: "Tasks", badge: "Live" },
+  { id: "chat" as Section, Icon: MessageSquare, label: "AI Chat", badge: "Live" },
+  { id: "tasks" as Section, Icon: CheckSquare, label: "Tasks", badge: "Live" },
 ];
 
 const COMING_SOON = [
-  { icon: "📄", label: "Documents", phase: "Phase 5" },
-  { icon: "🧠", label: "Memory", phase: "Phase 6" },
+  { Icon: FileText, label: "Documents", phase: "Phase 5" },
+  { Icon: Brain, label: "Memory", phase: "Phase 6" },
 ];
 
 export default function DashboardPage() {
@@ -43,58 +52,104 @@ export default function DashboardPage() {
         {/* ── Sidebar ───────────────────────────────────── */}
         <aside className="sidebar">
           {/* Brand */}
-          <div className="flex items-center gap-2.5 px-4 py-4" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-            <div className="w-7 h-7 rounded-lg flex items-center justify-center glow" style={{ background: "rgba(99,102,241,0.15)", border: "1px solid rgba(99,102,241,0.3)", flexShrink: 0 }}>
-              <svg className="w-3.5 h-3.5" style={{ color: "var(--brand-400)" }} fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" />
-              </svg>
+          <div style={{ padding: "20px 16px 16px", borderBottom: "1px solid var(--border-subtle)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{
+                width: 34, height: 34, borderRadius: 10, display: "flex", alignItems: "center",
+                justifyContent: "center", flexShrink: 0,
+                background: "linear-gradient(135deg, rgba(99,102,241,0.25), rgba(139,92,246,0.15))",
+                border: "1px solid rgba(99,102,241,0.4)",
+                boxShadow: "0 0 12px rgba(99,102,241,0.2)",
+              }}>
+                <Sparkles size={16} style={{ color: "var(--brand-400)" }} />
+              </div>
+              <div>
+                <div className="font-bold text-gradient" style={{ fontSize: 15, lineHeight: 1 }}>AGEIS</div>
+                <div style={{ fontSize: 10, marginTop: 3, color: "var(--text-muted)", letterSpacing: "0.04em" }}>Executive Intelligence</div>
+              </div>
             </div>
-            <span className="font-bold text-sm text-gradient">AGEIS</span>
           </div>
 
           {/* Nav */}
-          <nav className="flex-1 overflow-y-auto px-2 py-3">
-            <div className="text-xs font-semibold px-2 mb-2" style={{ color: "var(--text-muted)", letterSpacing: "0.08em" }}>WORKSPACE</div>
-            {NAV.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => setSection(item.id)}
-                className={`nav-item w-full text-left mb-0.5 ${section === item.id ? "active" : ""}`}
-              >
-                <span className="text-base w-5 text-center">{item.icon}</span>
-                <span className="flex-1">{item.label}</span>
-                <span className="text-xs px-1.5 py-0.5 rounded" style={{ background: "rgba(99,102,241,0.12)", color: "var(--brand-400)", fontSize: 10, fontWeight: 600 }}>
-                  {item.badge}
-                </span>
-              </button>
-            ))}
+          <nav style={{ flex: 1, overflowY: "auto", padding: "16px 10px", display: "flex", flexDirection: "column", gap: 2 }}>
+            <div style={{ fontSize: 10, fontWeight: 700, marginBottom: 6, paddingLeft: 10, color: "var(--text-muted)", letterSpacing: "0.12em" }}>WORKSPACE</div>
+            {NAV.map(({ id, Icon, label, badge }) => {
+              const isActive = section === id;
+              return (
+                <button
+                  key={id}
+                  onClick={() => setSection(id)}
+                  style={{
+                    display: "flex", alignItems: "center", gap: 10,
+                    padding: "9px 10px", borderRadius: 8,
+                    background: isActive ? "rgba(99,102,241,0.12)" : "transparent",
+                    border: "1px solid",
+                    borderColor: isActive ? "rgba(99,102,241,0.28)" : "transparent",
+                    borderLeft: isActive ? "2.5px solid var(--brand-500)" : "2.5px solid transparent",
+                    color: isActive ? "var(--brand-400)" : "var(--text-secondary)",
+                    cursor: "pointer", width: "100%", textAlign: "left",
+                    transition: "all 0.15s ease", fontSize: 13.5, fontWeight: 500,
+                  }}
+                  onMouseEnter={(e) => { if (!isActive) { e.currentTarget.style.background = "var(--bg-hover)"; e.currentTarget.style.color = "var(--text-primary)"; } }}
+                  onMouseLeave={(e) => { if (!isActive) { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "var(--text-secondary)"; } }}
+                >
+                  <Icon size={16} style={{ flexShrink: 0 }} />
+                  <span style={{ flex: 1 }}>{label}</span>
+                  <span style={{
+                    fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999,
+                    background: isActive ? "rgba(99,102,241,0.2)" : "rgba(99,102,241,0.1)",
+                    color: "var(--brand-400)", border: "1px solid rgba(99,102,241,0.2)",
+                  }}>{badge}</span>
+                </button>
+              );
+            })}
 
-            <div className="text-xs font-semibold px-2 mb-2 mt-5" style={{ color: "var(--text-muted)", letterSpacing: "0.08em" }}>COMING SOON</div>
-            {COMING_SOON.map((item) => (
-              <div key={item.label} className="nav-item opacity-40 cursor-not-allowed select-none">
-                <span className="text-base w-5 text-center">{item.icon}</span>
-                <span className="flex-1">{item.label}</span>
-                <span className="text-xs" style={{ color: "var(--text-muted)", fontSize: 10 }}>{item.phase}</span>
+            <div style={{ fontSize: 10, fontWeight: 700, marginTop: 20, marginBottom: 6, paddingLeft: 10, color: "var(--text-muted)", letterSpacing: "0.12em" }}>COMING SOON</div>
+            {COMING_SOON.map(({ Icon, label, phase }) => (
+              <div key={label} style={{
+                display: "flex", alignItems: "center", gap: 10,
+                padding: "9px 10px", borderRadius: 8,
+                borderLeft: "2.5px solid transparent",
+                opacity: 0.38, cursor: "not-allowed", userSelect: "none",
+                color: "var(--text-muted)", fontSize: 13.5, fontWeight: 500,
+              }}>
+                <Icon size={16} style={{ flexShrink: 0 }} />
+                <span style={{ flex: 1 }}>{label}</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--text-muted)" }}>
+                  <Lock size={9} />
+                  <span style={{ fontSize: 10 }}>{phase}</span>
+                </div>
               </div>
             ))}
           </nav>
 
           {/* User profile strip */}
           <div style={{ borderTop: "1px solid var(--border-subtle)", padding: "12px 10px" }}>
-            <div className="flex items-center gap-2.5 px-2">
-              <div className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0" style={{ background: "rgba(99,102,241,0.2)", color: "var(--brand-400)", border: "1px solid rgba(99,102,241,0.3)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 6px", borderRadius: 8 }}>
+              <div style={{
+                width: 32, height: 32, borderRadius: "50%", display: "flex", alignItems: "center",
+                justifyContent: "center", fontSize: 11, fontWeight: 700, flexShrink: 0,
+                background: "linear-gradient(135deg, rgba(99,102,241,0.3), rgba(139,92,246,0.2))",
+                color: "var(--brand-400)", border: "1px solid rgba(99,102,241,0.35)",
+              }}>
                 {initials}
               </div>
-              <div className="flex-1 min-w-0">
-                <div className="text-xs font-medium truncate" style={{ color: "var(--text-primary)" }}>{user?.email}</div>
-                <div className="text-xs" style={{ color: "var(--text-muted)" }}>Free plan</div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="truncate" style={{ fontSize: 12, fontWeight: 500, color: "var(--text-primary)" }}>{user?.email}</div>
+                <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 1 }}>Free plan</div>
               </div>
-              <button onClick={handleLogout} title="Sign out" className="p-1.5 rounded-lg transition-colors" style={{ color: "var(--text-muted)" }}
-                onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; e.currentTarget.style.color = "var(--color-danger)"; }}
-                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "var(--text-muted)"; }}>
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15M12 9l-3 3m0 0 3 3m-3-3h12.75" />
-                </svg>
+              <button
+                onClick={handleLogout}
+                title="Sign out"
+                style={{
+                  padding: 7, borderRadius: 7, border: "none", background: "transparent",
+                  cursor: "pointer", color: "var(--text-muted)", transition: "all 0.15s ease",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(248,81,73,0.1)"; e.currentTarget.style.color = "var(--color-danger)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "var(--text-muted)"; }}
+              >
+                <LogOut size={15} />
               </button>
             </div>
           </div>
