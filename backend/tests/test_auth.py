@@ -6,7 +6,13 @@ Tests use cheap Argon2 parameters (configured in conftest.py) so they run fast.
 
 from __future__ import annotations
 
-from httpx import AsyncClient
+from typing import Literal
+
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient, Response
+
+from app.config import Settings, get_settings
 
 # ---------------------------------------------------------------------------
 # Shared constants
@@ -14,6 +20,157 @@ from httpx import AsyncClient
 _CSRF = {"x-csrf-token": "ageis"}
 _ALICE = {"email": "alice@example.com", "password": "AlicePass1"}
 _BOB = {"email": "bob@example.com", "password": "BobPassw1"}
+
+
+def _settings_for_env(
+    app_env: Literal["development", "testing", "production"],
+    base_settings: Settings,
+) -> Settings:
+    values = base_settings.model_dump()
+    values.update(app_env=app_env, debug=True)
+    return Settings(**values, _env_file=None)
+
+
+def _override_settings(app: FastAPI, settings: Settings) -> None:
+    app.dependency_overrides[get_settings] = lambda: settings
+
+
+def _assert_auth_cookie_flags(response: Response, *, secure: bool) -> None:
+    set_cookie_headers = response.headers.get_list("set-cookie")
+    for cookie_name in ("access_token", "refresh_token"):
+        header = next(
+            (
+                value
+                for value in set_cookie_headers
+                if value.split("=", 1)[0] == cookie_name
+            ),
+            None,
+        )
+        assert header is not None
+        flags = {part.strip().lower() for part in header.split(";")[1:]}
+        assert ("secure" in flags) is secure
+        assert "httponly" in flags
+        assert "samesite=lax" in flags
+
+
+def _assert_auth_cookies_deleted(response: Response, *, secure: bool) -> None:
+    set_cookie_headers = response.headers.get_list("set-cookie")
+    expected_names = {"access_token", "refresh_token"}
+    matched_headers = {
+        header.split("=", 1)[0]: header
+        for header in set_cookie_headers
+        if header.split("=", 1)[0] in expected_names
+    }
+
+    assert set(matched_headers) == expected_names
+    for cookie_name, header in matched_headers.items():
+        cookie_pair, *parts = (part.strip() for part in header.split(";"))
+        attributes: dict[str, str | None] = {}
+        for part in parts:
+            name, separator, value = part.partition("=")
+            attributes[name.lower()] = value.strip() if separator else None
+
+        flags = {part.lower() for part in parts if "=" not in part}
+        assert cookie_pair == f'{cookie_name}=""'
+        assert attributes.get("path") == "/"
+        assert attributes.get("samesite", "").lower() == "lax"
+        assert attributes.get("max-age") == "0"
+        assert "expires" in attributes
+        assert ("secure" in flags) is secure
+        assert "httponly" in flags
+
+
+@pytest.mark.parametrize("app_env", ["development", "testing"])
+async def test_nonproduction_auth_cookies_remain_compatible_with_http(
+    client: AsyncClient,
+    app: FastAPI,
+    test_settings: Settings,
+    app_env: Literal["development", "testing"],
+) -> None:
+    settings = _settings_for_env(app_env, test_settings)
+    assert settings.debug is True
+    assert settings.secure_cookies is False
+    _override_settings(app, settings)
+
+    registered = await client.post("/auth/register", json=_ALICE, headers=_CSRF)
+    assert registered.status_code == 201
+    _assert_auth_cookie_flags(registered, secure=False)
+
+    logged_in = await client.post("/auth/login", json=_ALICE, headers=_CSRF)
+    assert logged_in.status_code == 200
+    _assert_auth_cookie_flags(logged_in, secure=False)
+
+    refreshed = await client.post("/auth/refresh")
+    assert refreshed.status_code == 200
+    _assert_auth_cookie_flags(refreshed, secure=False)
+
+
+async def test_production_auth_cookies_are_secure_on_register_login_and_refresh(
+    client: AsyncClient,
+    app: FastAPI,
+    test_settings: Settings,
+) -> None:
+    settings = _settings_for_env("production", test_settings)
+    assert settings.debug is False
+    assert settings.secure_cookies is True
+    _override_settings(app, settings)
+
+    registered = await client.post(
+        "https://test/auth/register", json=_ALICE, headers=_CSRF
+    )
+    assert registered.status_code == 201
+    _assert_auth_cookie_flags(registered, secure=True)
+
+    logged_in = await client.post(
+        "https://test/auth/login", json=_ALICE, headers=_CSRF
+    )
+    assert logged_in.status_code == 200
+    _assert_auth_cookie_flags(logged_in, secure=True)
+
+    refreshed = await client.post("https://test/auth/refresh")
+    assert refreshed.status_code == 200
+    _assert_auth_cookie_flags(refreshed, secure=True)
+
+
+@pytest.mark.parametrize("app_env", ["development", "testing", "production"])
+@pytest.mark.parametrize(
+    "action", ["logout", "logout-everywhere", "change-password", "delete-account"]
+)
+async def test_auth_cookie_deletion_matches_issuance_attributes(
+    client: AsyncClient,
+    app: FastAPI,
+    test_settings: Settings,
+    app_env: Literal["development", "testing", "production"],
+    action: Literal["logout", "logout-everywhere", "change-password", "delete-account"],
+) -> None:
+    settings = _settings_for_env(app_env, test_settings)
+    _override_settings(app, settings)
+    secure = settings.secure_cookies
+    base_url = "https://test" if secure else "http://test"
+
+    registered = await client.post(
+        f"{base_url}/auth/register", json=_ALICE, headers=_CSRF
+    )
+    assert registered.status_code == 201
+    _assert_auth_cookie_flags(registered, secure=secure)
+
+    if action == "logout":
+        response = await client.post(f"{base_url}/auth/logout", headers=_CSRF)
+    elif action == "logout-everywhere":
+        response = await client.post(
+            f"{base_url}/auth/logout-everywhere", headers=_CSRF
+        )
+    elif action == "change-password":
+        response = await client.post(
+            f"{base_url}/auth/change-password",
+            json={"current_password": _ALICE["password"], "new_password": "NewSecure1"},
+            headers=_CSRF,
+        )
+    else:
+        response = await client.delete(f"{base_url}/auth/account", headers=_CSRF)
+
+    assert response.status_code == 200
+    _assert_auth_cookies_deleted(response, secure=secure)
 
 
 async def _register(client: AsyncClient, creds: dict = _ALICE) -> AsyncClient:

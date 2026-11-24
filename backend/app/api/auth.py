@@ -61,7 +61,7 @@ _REFRESH_TOKEN_MAX_AGE: int = 30 * 24 * 3600  # 30 days
 
 
 def _set_auth_cookies(
-    response: Response, access_token: str, refresh_token: str, *, secure: bool = False
+    response: Response, access_token: str, refresh_token: str, *, secure: bool
 ) -> None:
     response.set_cookie(
         key="access_token",
@@ -83,9 +83,21 @@ def _set_auth_cookies(
     )
 
 
-def _clear_auth_cookies(response: Response) -> None:
-    response.delete_cookie("access_token", path=_COOKIE_PATH, samesite=_COOKIE_SAMESITE)
-    response.delete_cookie("refresh_token", path=_COOKIE_PATH, samesite=_COOKIE_SAMESITE)
+def _clear_auth_cookies(response: Response, *, secure: bool) -> None:
+    response.delete_cookie(
+        key="access_token",
+        path=_COOKIE_PATH,
+        secure=secure,
+        httponly=_COOKIE_HTTPONLY,
+        samesite=_COOKIE_SAMESITE,
+    )
+    response.delete_cookie(
+        key="refresh_token",
+        path=_COOKIE_PATH,
+        secure=secure,
+        httponly=_COOKIE_HTTPONLY,
+        samesite=_COOKIE_SAMESITE,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -160,7 +172,9 @@ async def register(
         expires_at=refresh_token_expires_at(),
     )
 
-    _set_auth_cookies(response, access_token, raw_refresh)
+    _set_auth_cookies(
+        response, access_token, raw_refresh, secure=settings.secure_cookies
+    )
     logger.info("user_registered", user_id=user.id)
     return UserResponse.model_validate(user)
 
@@ -212,7 +226,9 @@ async def login(
         expires_at=refresh_token_expires_at(),
     )
 
-    _set_auth_cookies(response, access_token, raw_refresh)
+    _set_auth_cookies(
+        response, access_token, raw_refresh, secure=settings.secure_cookies
+    )
     logger.info("user_logged_in", user_id=user.id)
     return UserResponse.model_validate(user)
 
@@ -228,6 +244,7 @@ async def login(
 async def logout(
     request: Request,
     response: Response,
+    settings: Settings = Depends(get_settings),
     x_csrf_token: str | None = Header(default=None, alias="x-csrf-token"),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
@@ -240,7 +257,7 @@ async def logout(
         if token:
             await rt_repo.revoke(token)
 
-    _clear_auth_cookies(response)
+    _clear_auth_cookies(response, secure=settings.secure_cookies)
     logger.info("user_logged_out", user_id=current_user.id)
     return MessageResponse(message="Logged out successfully.")
 
@@ -255,6 +272,7 @@ async def logout(
 )
 async def logout_everywhere(
     response: Response,
+    settings: Settings = Depends(get_settings),
     x_csrf_token: str | None = Header(default=None, alias="x-csrf-token"),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
@@ -262,7 +280,7 @@ async def logout_everywhere(
     _verify_csrf(x_csrf_token)
     rt_repo = RefreshTokenRepository(session)
     await rt_repo.revoke_all_for_user(current_user.id)
-    _clear_auth_cookies(response)
+    _clear_auth_cookies(response, secure=settings.secure_cookies)
     logger.info("logout_everywhere", user_id=current_user.id)
     return MessageResponse(message="All sessions revoked.")
 
@@ -310,7 +328,9 @@ async def refresh(
         expires_at=refresh_token_expires_at(),
     )
 
-    _set_auth_cookies(response, new_access, raw_new_refresh)
+    _set_auth_cookies(
+        response, new_access, raw_new_refresh, secure=settings.secure_cookies
+    )
     return MessageResponse(message="Token refreshed.")
 
 
@@ -399,7 +419,7 @@ async def change_password(
 
     rt_repo = RefreshTokenRepository(session)
     await rt_repo.revoke_all_for_user(current_user.id)
-    _clear_auth_cookies(response)
+    _clear_auth_cookies(response, secure=settings.secure_cookies)
 
     logger.info("password_changed", user_id=current_user.id)
     return MessageResponse(message="Password changed. Please log in again.")
@@ -415,6 +435,7 @@ async def change_password(
 )
 async def delete_account(
     response: Response,
+    settings: Settings = Depends(get_settings),
     x_csrf_token: str | None = Header(default=None, alias="x-csrf-token"),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
@@ -424,6 +445,6 @@ async def delete_account(
     repo = UserRepository(session)
     await repo.delete(current_user)  # CASCADE removes refresh_tokens
 
-    _clear_auth_cookies(response)
+    _clear_auth_cookies(response, secure=settings.secure_cookies)
     logger.info("account_deleted", user_id=user_id)
     return MessageResponse(message="Account permanently deleted.")

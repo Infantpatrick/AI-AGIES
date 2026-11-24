@@ -1,82 +1,134 @@
-"""Pytest fixtures for the AGEIS backend test suite.
-
-Design:
-1. `init_engine(_TEST_SETTINGS)` configures the app database engine with in-memory SQLite.
-2. Creates schema before test, drops schema and closes engine at teardown.
-3. Cheap Argon2 parameters (time_cost=1, memory_cost=8) via test Settings so hashes take ~1ms.
-4. `asyncio_default_fixture_loop_scope = "function"` is set in pyproject.toml.
-"""
+"""Pytest fixtures with per-test isolated SQLite databases."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.database import close_engine, init_engine
 from app.main import create_app
 from app.models import Base
+from app.rate_limiter import limiter
 
-TEST_DB = "sqlite+aiosqlite:///./test_ageis_pytest.db"
 
-_TEST_SETTINGS = Settings(
-    app_name="AGEIS-Test",
-    app_env="testing",
-    debug=True,
-    secret_key="test-secret-key-not-for-production-32c",
-    database_url=TEST_DB,
-    log_level="WARNING",
-    log_format="console",
-    argon2_time_cost=1,
-    argon2_memory_cost=8,
-    argon2_parallelism=1,
-)
+def _temporary_database_url(tmp_path: Path) -> str:
+    database_path = (tmp_path / "ageis-test.db").resolve()
+    database_url = URL.create(
+        "sqlite+aiosqlite",
+        database=database_path.as_posix(),
+    ).render_as_string(hide_password=False)
+
+    parsed_url = make_url(database_url)
+    if parsed_url.drivername != "sqlite+aiosqlite" or parsed_url.database is None:
+        raise RuntimeError("Test settings must use a file-backed SQLite database.")
+
+    resolved_path = Path(parsed_url.database).resolve()
+    if not resolved_path.is_relative_to(tmp_path.resolve()):
+        raise RuntimeError("The test database must reside inside pytest's tmp_path.")
+
+    return database_url
 
 
 @pytest.fixture()
-def test_settings() -> Settings:
-    return _TEST_SETTINGS
+def test_settings(tmp_path: Path) -> Settings:
+    """Return deterministic test settings with dotenv loading disabled."""
+    return Settings(
+        app_name="AGEIS-Test",
+        app_env="testing",
+        debug=True,
+        secret_key="ageis-isolated-test-signing-key",
+        host="127.0.0.1",
+        port=8000,
+        database_url=_temporary_database_url(tmp_path),
+        cors_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+        llm_provider="mock",
+        embedder_provider="mock",
+        groq_api_key=None,
+        gemini_api_key=None,
+        groq_model="llama-3.3-70b-versatile",
+        gemini_model="gemini-1.5-flash",
+        ollama_base_url="http://localhost:11434",
+        ollama_model="llama3.2:latest",
+        chat_max_tokens=1024,
+        chat_temperature=0.7,
+        chat_context_messages=20,
+        log_level="WARNING",
+        log_format="console",
+        rate_limit_enabled=True,
+        argon2_time_cost=1,
+        argon2_memory_cost=8,
+        argon2_parallelism=1,
+        _env_file=None,
+    )
 
 
 @pytest.fixture()
-async def client() -> AsyncIterator[AsyncClient]:
-    """Full-stack async HTTP test client."""
-    app = create_app(settings=_TEST_SETTINGS)
-    engine = init_engine(_TEST_SETTINGS)
+def app(test_settings: Settings) -> Iterator[FastAPI]:
+    """Create an app whose settings dependency is explicitly test-scoped."""
+    previous_limiter_enabled = limiter.enabled
+    try:
+        application = create_app(settings=test_settings)
+        application.dependency_overrides[get_settings] = lambda: test_settings
+        yield application
+    finally:
+        limiter.enabled = previous_limiter_enabled
 
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+
+@pytest.fixture()
+async def db_engine(test_settings: Settings) -> AsyncIterator[AsyncEngine]:
+    """Initialize and reliably dispose the per-test database engine."""
+    engine = init_engine(test_settings)
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        yield engine
+    finally:
+        try:
+            async with engine.begin() as connection:
+                await connection.run_sync(Base.metadata.drop_all)
+        finally:
+            try:
+                await engine.dispose()
+            finally:
+                await close_engine()
+
+
+@pytest.fixture()
+async def client(
+    app: FastAPI,
+    db_engine: AsyncEngine,
+) -> AsyncIterator[AsyncClient]:
+    """Full-stack async HTTP client using the same settings and isolated engine."""
+    app_database_url = make_url(app.state.settings.database_url)
+    if db_engine.url != app_database_url:
+        raise RuntimeError("The test app and database engine settings do not match.")
 
     transport = ASGITransport(app=app)  # type: ignore[arg-type]
     async with AsyncClient(
         transport=transport,
         base_url="http://test",
         follow_redirects=True,
-    ) as ac:
-        yield ac
-
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await close_engine()
+    ) as async_client:
+        yield async_client
 
 
 @pytest.fixture()
-async def db_session() -> AsyncIterator[AsyncSession]:
-    """Bare async DB session with schema — for repository-level tests."""
-    engine = create_async_engine(TEST_DB, connect_args={"check_same_thread": False})
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+async def db_session(db_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+    """Yield a session from the same isolated engine used by the client fixture."""
+    factory = async_sessionmaker(
+        bind=db_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
     async with factory() as session:
         yield session
-
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await engine.dispose()
 
 
 # ---------------------------------------------------------------------------
@@ -92,12 +144,12 @@ async def two_users(
     client: AsyncClient,
 ) -> tuple[AsyncClient, dict[str, str], dict[str, str]]:
     """Register Alice and Bob; return (client, alice_cookies, bob_cookies)."""
-    resp_a = await client.post("/auth/register", json=_USER_A, headers=_CSRF)
-    assert resp_a.status_code == 201
-    cookies_a = dict(resp_a.cookies)
+    response_a = await client.post("/auth/register", json=_USER_A, headers=_CSRF)
+    assert response_a.status_code == 201
+    cookies_a = dict(response_a.cookies)
 
-    resp_b = await client.post("/auth/register", json=_USER_B, headers=_CSRF)
-    assert resp_b.status_code == 201
-    cookies_b = dict(resp_b.cookies)
+    response_b = await client.post("/auth/register", json=_USER_B, headers=_CSRF)
+    assert response_b.status_code == 201
+    cookies_b = dict(response_b.cookies)
 
     return client, cookies_a, cookies_b

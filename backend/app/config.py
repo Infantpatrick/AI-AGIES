@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_INSECURE_SECRET_KEY_PLACEHOLDER = "change-me-in-production-use-a-long-random-string"
 
 
 class Settings(BaseSettings):
@@ -19,6 +21,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     # Application
@@ -73,7 +76,7 @@ class Settings(BaseSettings):
     @field_validator("secret_key")
     @classmethod
     def secret_key_not_default(cls, v: str) -> str:
-        if v == "change-me-in-production-use-a-long-random-string":
+        if v.strip() == _INSECURE_SECRET_KEY_PLACEHOLDER:
             import warnings
 
             warnings.warn(
@@ -82,6 +85,40 @@ class Settings(BaseSettings):
                 stacklevel=2,
             )
         return v
+
+    @model_validator(mode="after")
+    def validate_production_settings(self) -> Settings:
+        """Reject the placeholder signing key and disable debug in production."""
+        if self.app_env == "production":
+            if self.secret_key.strip() == _INSECURE_SECRET_KEY_PLACEHOLDER:
+                raise ValueError(
+                    "The configured SECRET_KEY placeholder is not permitted in production."
+                )
+            if not self.secret_key.strip():
+                raise ValueError("SECRET_KEY must not be empty in production")
+            if len(self.secret_key.encode("utf-8")) < 32:
+                raise ValueError(
+                    "SECRET_KEY must be at least 32 UTF-8 bytes in production"
+                )
+
+            for name, value, minimum, maximum in (
+                ("argon2_memory_cost", self.argon2_memory_cost, 19456, 65536),
+                ("argon2_time_cost", self.argon2_time_cost, 2, 6),
+                ("argon2_parallelism", self.argon2_parallelism, 1, 4),
+            ):
+                if not minimum <= value <= maximum:
+                    raise ValueError(
+                        f"{name} must be between {minimum} and {maximum} "
+                        "when APP_ENV is production"
+                    )
+
+            self.debug = False
+        return self
+
+    @property
+    def secure_cookies(self) -> bool:
+        """Use Secure cookies in production while retaining local HTTP support."""
+        return self.app_env == "production"
 
     @property
     def is_sqlite(self) -> bool:
