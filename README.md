@@ -7,7 +7,7 @@ A full-stack AI-powered productivity platform featuring task management, AI chat
 | Layer      | Technology                                  |
 |------------|---------------------------------------------|
 | Backend    | Python 3.11+, FastAPI, SQLAlchemy 2.0 async |
-| Frontend   | Next.js 14 (App Router), TypeScript, Tailwind CSS |
+| Frontend   | Next.js 16 (App Router), TypeScript, Tailwind CSS |
 | Database   | PostgreSQL (prod) / SQLite (dev/test)       |
 | AI         | Pluggable LLM providers (Groq, Gemini, Ollama, mock) |
 | Migrations | Alembic                                     |
@@ -16,7 +16,7 @@ A full-stack AI-powered productivity platform featuring task management, AI chat
 
 ### Prerequisites
 - Python 3.11+
-- Node.js 18+
+- Node.js 22+
 - Docker & Docker Compose (optional)
 
 ### With Docker (recommended)
