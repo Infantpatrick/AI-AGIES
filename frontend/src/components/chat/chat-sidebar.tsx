@@ -16,14 +16,18 @@ interface ChatSidebarProps {
   refreshTrigger: number;
 }
 
-export default function ChatSidebar({ activeId, onSelect, onNew, refreshTrigger }: ChatSidebarProps) {
+export default function ChatSidebar({
+  activeId,
+  onSelect,
+  onNew,
+  refreshTrigger,
+}: ChatSidebarProps) {
   const [convs, setConvs] = useState<ConversationResponse[]>([]);
   const [loading, setLoading] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const renameRef = useRef<HTMLInputElement>(null);
 
-  /* ── Load list whenever refreshTrigger changes ─────────── */
   useEffect(() => {
     let mounted = true;
     const load = async () => {
@@ -31,29 +35,36 @@ export default function ChatSidebar({ activeId, onSelect, onNew, refreshTrigger 
       try {
         const data = await listConversations();
         if (mounted) setConvs(data);
-      } catch { /* ignore */ }
-      finally { if (mounted) setLoading(false); }
+      } catch {
+        // backend may be offline
+      } finally {
+        if (mounted) setLoading(false);
+      }
     };
     void load();
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+    };
   }, [refreshTrigger]);
 
-  /* ── Auto-focus rename input ───────────────────────────── */
   useEffect(() => {
     if (renamingId) renameRef.current?.focus();
   }, [renamingId]);
 
-  /* ── Rename commit ─────────────────────────────────────── */
   const commitRename = async (id: string) => {
-    if (!renameValue.trim()) { setRenamingId(null); return; }
+    if (!renameValue.trim()) {
+      setRenamingId(null);
+      return;
+    }
     try {
       const updated = await renameConversation(id, renameValue.trim());
       setConvs((prev) => prev.map((c) => (c.id === id ? updated : c)));
-    } catch { /* ignore */ }
+    } catch {
+      // ignore
+    }
     setRenamingId(null);
   };
 
-  /* ── Delete with confirmation ──────────────────────────── */
   const handleDelete = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
     if (!confirm("Delete this conversation?")) return;
@@ -61,86 +72,58 @@ export default function ChatSidebar({ activeId, onSelect, onNew, refreshTrigger 
       await deleteConversation(id);
       setConvs((prev) => prev.filter((c) => c.id !== id));
       if (activeId === id) onNew();
-    } catch { /* ignore */ }
+    } catch {
+      // ignore
+    }
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-
-      {/* ── New conversation button ─────────────────────────── */}
-      <div style={{ padding: "12px 10px", borderBottom: "1px solid var(--border-subtle)", flexShrink: 0 }}>
+    <div className="flex flex-col h-full">
+      <div
+        className="p-3 shrink-0"
+        style={{ borderBottom: "1px solid var(--border-subtle)" }}
+      >
         <button
           onClick={onNew}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            width: "100%",
-            padding: "8px 12px",
-            borderRadius: 9,
-            border: "1px solid rgba(99,102,241,0.3)",
-            background: "rgba(99,102,241,0.08)",
-            color: "var(--brand-400)",
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: "pointer",
-            transition: "all 0.15s ease",
-            letterSpacing: "0.01em",
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.background = "rgba(99,102,241,0.16)";
-            e.currentTarget.style.borderColor = "rgba(99,102,241,0.5)";
-            e.currentTarget.style.boxShadow = "0 0 10px rgba(99,102,241,0.15)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.background = "rgba(99,102,241,0.08)";
-            e.currentTarget.style.borderColor = "rgba(99,102,241,0.3)";
-            e.currentTarget.style.boxShadow = "none";
-          }}
+          className="btn btn-primary btn-sm w-full justify-center"
         >
-          <Plus size={15} style={{ flexShrink: 0 }} />
+          <Plus size={14} />
           New conversation
         </button>
       </div>
 
-      {/* ── Conversation list ───────────────────────────────── */}
-      <div style={{ flex: 1, overflowY: "auto", padding: "8px 8px", display: "flex", flexDirection: "column", gap: 2 }}>
-
-        {/* Loading skeletons */}
+      <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-1">
         {loading && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "8px 4px" }}>
+          <div className="flex flex-col gap-2 p-2">
             {[80, 55, 70].map((w, i) => (
-              <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px" }}>
-                <div className="skeleton" style={{ width: 14, height: 14, borderRadius: 3, flexShrink: 0 }} />
-                <div className="skeleton" style={{ height: 11, borderRadius: 4, width: `${w}%` }} />
+              <div key={i} className="flex items-center gap-2 p-2">
+                <div className="skeleton w-3.5 h-3.5 shrink-0" />
+                <div className="skeleton h-3" style={{ width: `${w}%` }} />
               </div>
             ))}
           </div>
         )}
 
-        {/* Empty state */}
         {!loading && convs.length === 0 && (
-          <div style={{
-            display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-            padding: "40px 16px", gap: 10, color: "var(--text-muted)",
-          }}>
-            <div style={{
-              width: 36, height: 36, borderRadius: 10, display: "flex", alignItems: "center",
-              justifyContent: "center", background: "rgba(99,102,241,0.08)",
-              border: "1px solid rgba(99,102,241,0.15)",
-            }}>
-              <MessageCircle size={16} style={{ color: "rgba(99,102,241,0.45)" }} />
+          <div className="flex flex-col items-center justify-center py-10 px-4 gap-2.5 text-center">
+            <div
+              className="w-9 h-9 rounded-xl flex items-center justify-center"
+              style={{
+                background: "rgba(168, 85, 247, 0.12)",
+                border: "1px solid rgba(196, 181, 253, 0.18)",
+              }}
+            >
+              <MessageCircle size={16} style={{ color: "#C4B5FD" }} />
             </div>
-            <div style={{ fontSize: 12, fontWeight: 500, textAlign: "center", lineHeight: 1.5 }}>
-              No conversations yet
+            <div className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+              No saved threads yet
             </div>
-            <div style={{ fontSize: 11, color: "var(--text-muted)", opacity: 0.6, textAlign: "center" }}>
-              Start a new chat to get going
+            <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+              Start chatting to create history
             </div>
           </div>
         )}
 
-        {/* Conversation rows */}
         {convs.map((conv) => {
           const isActive = activeId === conv.id;
           const isRenaming = renamingId === conv.id;
@@ -148,46 +131,25 @@ export default function ChatSidebar({ activeId, onSelect, onNew, refreshTrigger 
           return (
             <div
               key={conv.id}
-              onClick={() => { if (!isRenaming) onSelect(conv.id); }}
-              className="group"
+              onClick={() => {
+                if (!isRenaming) onSelect(conv.id);
+              }}
+              className="group relative flex items-center gap-2 px-2.5 py-2 rounded-xl transition-all select-none"
               style={{
-                position: "relative",
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                padding: "7px 8px 7px 10px",
-                borderRadius: 8,
                 cursor: isRenaming ? "default" : "pointer",
-                transition: "background 0.13s ease, border-color 0.13s ease",
                 border: "1px solid",
-                borderColor: isActive ? "rgba(99,102,241,0.25)" : "transparent",
-                borderLeft: isActive ? "2px solid var(--brand-500)" : "2px solid transparent",
-                background: isActive ? "rgba(99,102,241,0.1)" : "transparent",
-                userSelect: "none",
-              }}
-              onMouseEnter={(e) => {
-                if (!isActive) {
-                  e.currentTarget.style.background = "var(--bg-hover)";
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (!isActive) {
-                  e.currentTarget.style.background = "transparent";
-                }
+                borderColor: isActive ? "rgba(139, 92, 246, 0.35)" : "transparent",
+                background: isActive ? "rgba(168, 85, 247, 0.14)" : "transparent",
               }}
             >
-              {/* Row icon */}
               <MessageSquare
                 size={13}
                 style={{
                   flexShrink: 0,
-                  color: isActive ? "var(--brand-400)" : "var(--text-muted)",
-                  opacity: isActive ? 1 : 0.6,
-                  transition: "color 0.13s ease",
+                  color: isActive ? "#C4B5FD" : "var(--text-muted)",
                 }}
               />
 
-              {/* Title or rename input */}
               {isRenaming ? (
                 <input
                   ref={renameRef}
@@ -199,49 +161,26 @@ export default function ChatSidebar({ activeId, onSelect, onNew, refreshTrigger 
                     if (e.key === "Escape") setRenamingId(null);
                   }}
                   onClick={(e) => e.stopPropagation()}
+                  className="flex-1 bg-transparent outline-none text-xs min-w-0"
                   style={{
-                    flex: 1,
-                    background: "transparent",
-                    outline: "none",
-                    border: "none",
-                    borderBottom: "1px solid var(--brand-500)",
+                    borderBottom: "1px solid #A855F7",
                     color: "var(--text-primary)",
-                    fontSize: 12,
-                    fontFamily: "inherit",
-                    padding: "1px 0",
-                    minWidth: 0,
                   }}
                 />
               ) : (
                 <span
+                  className="flex-1 text-xs truncate min-w-0"
                   style={{
-                    flex: 1,
-                    fontSize: 12.5,
-                    fontWeight: isActive ? 500 : 400,
-                    color: isActive ? "var(--brand-400)" : "var(--text-secondary)",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                    minWidth: 0,
-                    transition: "color 0.13s ease",
+                    fontWeight: isActive ? 600 : 400,
+                    color: isActive ? "#F5F0FF" : "var(--text-secondary)",
                   }}
                 >
                   {conv.title}
                 </span>
               )}
 
-              {/* Hover action buttons */}
               {!isRenaming && (
-                <div
-                  className="opacity-0 group-hover:opacity-100"
-                  style={{
-                    display: "flex",
-                    gap: 2,
-                    flexShrink: 0,
-                    transition: "opacity 0.15s ease",
-                  }}
-                >
-                  {/* Rename */}
+                <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0 transition-opacity">
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -249,56 +188,16 @@ export default function ChatSidebar({ activeId, onSelect, onNew, refreshTrigger 
                       setRenameValue(conv.title);
                     }}
                     title="Rename"
-                    style={{
-                      width: 24,
-                      height: 24,
-                      borderRadius: 5,
-                      border: "none",
-                      background: "transparent",
-                      cursor: "pointer",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      color: "var(--text-muted)",
-                      transition: "background 0.13s ease, color 0.13s ease",
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = "rgba(99,102,241,0.12)";
-                      e.currentTarget.style.color = "var(--brand-400)";
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = "transparent";
-                      e.currentTarget.style.color = "var(--text-muted)";
-                    }}
+                    className="p-1 rounded hover:bg-[#291D40]"
+                    style={{ color: "var(--text-muted)" }}
                   >
                     <Pencil size={11} />
                   </button>
-
-                  {/* Delete */}
                   <button
                     onClick={(e) => void handleDelete(e, conv.id)}
                     title="Delete"
-                    style={{
-                      width: 24,
-                      height: 24,
-                      borderRadius: 5,
-                      border: "none",
-                      background: "transparent",
-                      cursor: "pointer",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      color: "var(--text-muted)",
-                      transition: "background 0.13s ease, color 0.13s ease",
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = "rgba(248,81,73,0.1)";
-                      e.currentTarget.style.color = "var(--color-danger)";
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = "transparent";
-                      e.currentTarget.style.color = "var(--text-muted)";
-                    }}
+                    className="p-1 rounded hover:bg-[#291D40]"
+                    style={{ color: "var(--color-danger)" }}
                   >
                     <Trash2 size={11} />
                   </button>
