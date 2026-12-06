@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   Brain,
   Pencil,
@@ -8,13 +9,14 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
-import { useWorkspace, type WorkspaceMemory } from "@/contexts/workspace-context";
+import { useWorkspace, type MemoryItem } from "@/contexts/workspace-context";
 import { useToast } from "@/contexts/toast-context";
 
-type CategoryFilter = "all" | WorkspaceMemory["category"];
+type CategoryFilter = "all" | MemoryItem["category"];
 
 export default function MemoryPage() {
   const { memories, addMemory, updateMemory, deleteMemory } = useWorkspace();
@@ -23,12 +25,13 @@ export default function MemoryPage() {
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
-  const [editing, setEditing] = useState<WorkspaceMemory | null>(null);
+  const [editing, setEditing] = useState<MemoryItem | null>(null);
 
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
-  const [memCat, setMemCat] = useState<WorkspaceMemory["category"]>("note");
+  const [memCat, setMemCat] = useState<MemoryItem["category"]>("preference");
   const [pinned, setPinned] = useState(false);
+  const [activeInContext, setActiveInContext] = useState(true);
 
   const filtered = memories
     .filter((m) => category === "all" || m.category === category)
@@ -46,17 +49,19 @@ export default function MemoryPage() {
     setEditing(null);
     setTitle("");
     setContent("");
-    setMemCat("note");
+    setMemCat("preference");
     setPinned(false);
+    setActiveInContext(true);
     setModalOpen(true);
   };
 
-  const openEdit = (m: WorkspaceMemory) => {
+  const openEdit = (m: MemoryItem) => {
     setEditing(m);
     setTitle(m.title);
     setContent(m.content);
     setMemCat(m.category);
     setPinned(m.pinned);
+    setActiveInContext(m.activeInContext);
     setModalOpen(true);
   };
 
@@ -69,16 +74,26 @@ export default function MemoryPage() {
         content: content.trim(),
         category: memCat,
         pinned,
+        activeInContext,
       });
-      toast({ title: "Memory updated", description: title.trim(), variant: "success" });
+      toast({
+        title: "Memory updated",
+        description: title.trim(),
+        variant: "success",
+      });
     } else {
       addMemory({
         title: title.trim(),
         content: content.trim(),
         category: memCat,
         pinned,
+        activeInContext,
       });
-      toast({ title: "Memory saved", description: title.trim(), variant: "success" });
+      toast({
+        title: "Memory saved",
+        description: title.trim(),
+        variant: "success",
+      });
     }
     setModalOpen(false);
   };
@@ -87,26 +102,42 @@ export default function MemoryPage() {
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col gap-5 fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-gradient">Personal Memory</h1>
-          <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>
-            User-controlled long-term preferences, active goals, and workspace notes.
+          <h1 className="text-xl font-bold text-gradient">Memory</h1>
+          <p
+            className="text-xs mt-1"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            User-approved context, preferences, and goals that guide NOVA AI.
+            (Documents &amp; notes live separately in{" "}
+            <Link
+              href="/dashboard/library"
+              className="font-semibold underline"
+              style={{ color: "#7C3AED" }}
+            >
+              Personal Library
+            </Link>
+            .)
           </p>
         </div>
 
         <button onClick={openCreate} className="btn btn-primary btn-sm w-fit">
           <Plus size={14} />
-          Add Memory / Note
+          Add Memory
         </button>
       </div>
 
-      {/* Transparency banner */}
+      {/* Transparency Banner */}
       <div
         className="card p-4 flex items-center gap-3"
-        style={{ borderColor: "rgba(168, 85, 247, 0.24)" }}
+        style={{
+          background: "#F5F1FF",
+          borderColor: "rgba(124, 58, 237, 0.2)",
+        }}
       >
-        <ShieldCheck size={18} style={{ color: "#C4B5FD", flexShrink: 0 }} />
+        <ShieldCheck size={18} style={{ color: "#7C3AED", flexShrink: 0 }} />
         <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-          You have full control over what AGEIS remembers. Pin high-signal goals or edit/delete any entry at any time.
+          You control every memory NOVA uses. Toggle whether an item is shared
+          with NOVA AI in conversations, or edit and delete entries anytime.
         </p>
       </div>
 
@@ -114,16 +145,22 @@ export default function MemoryPage() {
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div
           className="flex flex-wrap p-1 rounded-xl text-xs font-medium w-fit"
-          style={{ background: "var(--bg-card)", border: "1px solid var(--border-subtle)" }}
+          style={{
+            background: "#FFFFFF",
+            border: "1px solid var(--border-subtle)",
+          }}
         >
-          {(["all", "preference", "goal", "note", "context"] as CategoryFilter[]).map((c) => (
+          {(
+            ["all", "preference", "goal", "context", "fact"] as CategoryFilter[]
+          ).map((c) => (
             <button
               key={c}
               onClick={() => setCategory(c)}
-              className={`px-3 py-1.5 rounded-lg capitalize ${
-                category === c ? "bg-primary text-white" : ""
-              }`}
-              style={{ color: category === c ? "#FAF5FF" : "var(--text-secondary)" }}
+              className="px-3 py-1.5 rounded-lg capitalize transition-all"
+              style={{
+                background: category === c ? "#7C3AED" : "transparent",
+                color: category === c ? "#FFFFFF" : "var(--text-secondary)",
+              }}
             >
               {c}
             </button>
@@ -149,47 +186,71 @@ export default function MemoryPage() {
       {/* Memory Cards */}
       {filtered.length === 0 ? (
         <div className="card empty-state">
-          <Brain size={28} style={{ color: "#C4B5FD" }} />
+          <Brain size={28} style={{ color: "#7C3AED" }} />
           <h3>No matching memories</h3>
-          <p>Add a new preference, goal, or note to guide your AGEIS assistant.</p>
+          <p>
+            Save your personal preferences, goals, or context to tailor NOVA AI
+            responses.
+          </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filtered.map((m) => (
-            <div key={m.id} className="card card-hover p-5 flex flex-col justify-between gap-3">
+            <div
+              key={m.id}
+              className="card card-hover p-5 flex flex-col justify-between gap-3"
+            >
               <div>
                 <div className="flex items-start justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                     <span
-                      className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full"
-                      style={{
-                        background: "rgba(168, 85, 247, 0.16)",
-                        color: "#C4B5FD",
-                      }}
+                      className="text-[10px] font-semibold uppercase px-2.5 py-0.5 rounded-full"
+                      style={{ background: "#EDE9FE", color: "#6D28D9" }}
                     >
                       {m.category}
                     </span>
                     {m.pinned && (
                       <span
                         className="text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1"
-                        style={{
-                          background: "rgba(139, 92, 246, 0.2)",
-                          color: "#DDD6FE",
-                        }}
+                        style={{ background: "#F3EEFF", color: "#7C3AED" }}
                       >
                         <Pin size={10} />
                         Pinned
                       </span>
                     )}
+                    <button
+                      onClick={() =>
+                        updateMemory(m.id, {
+                          activeInContext: !m.activeInContext,
+                        })
+                      }
+                      className="text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1"
+                      style={{
+                        background: m.activeInContext ? "#ECFDF5" : "#F8FAFC",
+                        color: m.activeInContext ? "#059669" : "#64748B",
+                      }}
+                    >
+                      <Sparkles size={9} />
+                      {m.activeInContext ? "Active in AI" : "Paused"}
+                    </button>
                   </div>
-                  <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  <span
+                    className="text-[10px] shrink-0"
+                    style={{ color: "var(--text-muted)" }}
+                  >
                     {m.updatedAt}
                   </span>
                 </div>
-                <h2 className="text-sm font-semibold mb-1.5" style={{ color: "var(--text-primary)" }}>
+                <h2
+                  className="text-sm font-bold mb-1"
+                  style={{ color: "var(--text-primary)" }}
+                >
                   {m.title}
                 </h2>
-                <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                <p
+                  className="text-xs leading-relaxed"
+                  style={{ color: "var(--text-secondary)" }}
+                >
                   {m.content}
                 </p>
               </div>
@@ -201,14 +262,20 @@ export default function MemoryPage() {
                 <button
                   onClick={() => {
                     updateMemory(m.id, { pinned: !m.pinned });
-                    toast({ title: m.pinned ? "Unpinned" : "Pinned memory", variant: "info" });
+                    toast({
+                      title: m.pinned ? "Unpinned" : "Pinned memory",
+                      variant: "info",
+                    });
                   }}
                   className="btn btn-ghost btn-xs"
                 >
                   <Pin size={11} />
                   {m.pinned ? "Unpin" : "Pin"}
                 </button>
-                <button onClick={() => openEdit(m)} className="btn btn-ghost btn-xs">
+                <button
+                  onClick={() => openEdit(m)}
+                  className="btn btn-soft btn-xs"
+                >
                   <Pencil size={11} />
                   Edit
                 </button>
@@ -229,11 +296,14 @@ export default function MemoryPage() {
       )}
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="card max-w-md w-full p-6 fade-in">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
-                {editing ? "Edit Memory" : "New Memory / Note"}
+              <h3
+                className="text-base font-bold"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {editing ? "Edit Memory" : "New Memory"}
               </h3>
               <button
                 onClick={() => setModalOpen(false)}
@@ -245,7 +315,10 @@ export default function MemoryPage() {
             </div>
             <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
               <div>
-                <label className="block text-xs font-medium mb-1" style={{ color: "var(--text-secondary)" }}>
+                <label
+                  className="block text-xs font-semibold mb-1"
+                  style={{ color: "var(--text-secondary)" }}
+                >
                   Title
                 </label>
                 <input
@@ -254,27 +327,35 @@ export default function MemoryPage() {
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   className="input"
-                  placeholder="e.g. Weekly deep work rule"
+                  placeholder="e.g. Study focus hours"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1" style={{ color: "var(--text-secondary)" }}>
-                  Category
+                <label
+                  className="block text-xs font-semibold mb-1"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Type
                 </label>
                 <select
                   value={memCat}
-                  onChange={(e) => setMemCat(e.target.value as WorkspaceMemory["category"])}
+                  onChange={(e) =>
+                    setMemCat(e.target.value as MemoryItem["category"])
+                  }
                   className="input text-xs"
                 >
-                  <option value="note">Note</option>
-                  <option value="goal">Goal</option>
                   <option value="preference">Preference</option>
+                  <option value="goal">Goal</option>
                   <option value="context">Context</option>
+                  <option value="fact">Personal Fact</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1" style={{ color: "var(--text-secondary)" }}>
-                  Content
+                <label
+                  className="block text-xs font-semibold mb-1"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Memory Details
                 </label>
                 <textarea
                   rows={4}
@@ -284,17 +365,38 @@ export default function MemoryPage() {
                   className="input resize-none"
                 />
               </div>
-              <label className="flex items-center gap-2 text-xs cursor-pointer" style={{ color: "var(--text-secondary)" }}>
-                <input
-                  type="checkbox"
-                  checked={pinned}
-                  onChange={(e) => setPinned(e.target.checked)}
-                  className="accent-[#A855F7]"
-                />
-                Pin to top of Memory Insights
-              </label>
+              <div className="flex flex-col gap-2">
+                <label
+                  className="flex items-center gap-2 text-xs cursor-pointer"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={pinned}
+                    onChange={(e) => setPinned(e.target.checked)}
+                    className="accent-[#7C3AED]"
+                  />
+                  Pin memory to top
+                </label>
+                <label
+                  className="flex items-center gap-2 text-xs cursor-pointer"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={activeInContext}
+                    onChange={(e) => setActiveInContext(e.target.checked)}
+                    className="accent-[#7C3AED]"
+                  />
+                  Include in NOVA AI assistant context
+                </label>
+              </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setModalOpen(false)} className="btn btn-ghost btn-sm">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="btn btn-ghost btn-sm"
+                >
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary btn-sm">

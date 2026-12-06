@@ -10,7 +10,8 @@ export default function TasksPage() {
           Tasks &amp; Deadlines
         </h1>
         <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>
-          Capture tasks in natural language, decompose goals into subtasks, and manage due dates.
+          Track all, pending, completed, and overdue tasks with natural language
+          quick-add and goal planning.
         </p>
       </div>
       <TaskManager />

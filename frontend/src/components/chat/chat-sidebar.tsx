@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { MessageCircle, MessageSquare, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  MessageCircle,
+  MessageSquare,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import {
   ConversationResponse,
   deleteConversation,
@@ -109,17 +115,20 @@ export default function ChatSidebar({
             <div
               className="w-9 h-9 rounded-xl flex items-center justify-center"
               style={{
-                background: "rgba(168, 85, 247, 0.12)",
-                border: "1px solid rgba(196, 181, 253, 0.18)",
+                background: "#EDE9FE",
+                color: "#7C3AED",
               }}
             >
-              <MessageCircle size={16} style={{ color: "#C4B5FD" }} />
+              <MessageCircle size={16} />
             </div>
-            <div className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
-              No saved threads yet
+            <div
+              className="text-xs font-semibold"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              No conversations yet
             </div>
             <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-              Start chatting to create history
+              Ask NOVA anything to begin a thread
             </div>
           </div>
         )}
@@ -138,15 +147,17 @@ export default function ChatSidebar({
               style={{
                 cursor: isRenaming ? "default" : "pointer",
                 border: "1px solid",
-                borderColor: isActive ? "rgba(139, 92, 246, 0.35)" : "transparent",
-                background: isActive ? "rgba(168, 85, 247, 0.14)" : "transparent",
+                borderColor: isActive
+                  ? "rgba(124, 58, 237, 0.25)"
+                  : "transparent",
+                background: isActive ? "#EDE9FE" : "transparent",
               }}
             >
               <MessageSquare
                 size={13}
                 style={{
                   flexShrink: 0,
-                  color: isActive ? "#C4B5FD" : "var(--text-muted)",
+                  color: isActive ? "#7C3AED" : "var(--text-muted)",
                 }}
               />
 
@@ -163,7 +174,7 @@ export default function ChatSidebar({
                   onClick={(e) => e.stopPropagation()}
                   className="flex-1 bg-transparent outline-none text-xs min-w-0"
                   style={{
-                    borderBottom: "1px solid #A855F7",
+                    borderBottom: "1px solid #7C3AED",
                     color: "var(--text-primary)",
                   }}
                 />
@@ -171,8 +182,8 @@ export default function ChatSidebar({
                 <span
                   className="flex-1 text-xs truncate min-w-0"
                   style={{
-                    fontWeight: isActive ? 600 : 400,
-                    color: isActive ? "#F5F0FF" : "var(--text-secondary)",
+                    fontWeight: isActive ? 600 : 500,
+                    color: isActive ? "#5B21B6" : "var(--text-secondary)",
                   }}
                 >
                   {conv.title}
@@ -188,15 +199,15 @@ export default function ChatSidebar({
                       setRenameValue(conv.title);
                     }}
                     title="Rename"
-                    className="p-1 rounded hover:bg-[#291D40]"
-                    style={{ color: "var(--text-muted)" }}
+                    className="p-1 rounded hover:bg-[#DDD6FE]"
+                    style={{ color: "var(--text-secondary)" }}
                   >
                     <Pencil size={11} />
                   </button>
                   <button
                     onClick={(e) => void handleDelete(e, conv.id)}
                     title="Delete"
-                    className="p-1 rounded hover:bg-[#291D40]"
+                    className="p-1 rounded hover:bg-[#FFF1F2]"
                     style={{ color: "var(--color-danger)" }}
                   >
                     <Trash2 size={11} />

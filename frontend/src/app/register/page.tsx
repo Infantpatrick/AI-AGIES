@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Check, Circle, Eye, EyeOff, Sparkles } from "lucide-react";
 import { ApiClientError, useAuth } from "@/contexts/auth-context";
+import NovaMascot from "@/components/nova/nova-mascot";
 
 const RULES = [
   { label: "At least 8 characters", test: (p: string) => p.length >= 8 },
@@ -33,7 +34,9 @@ export default function RegisterPage() {
       await register(email, password);
       router.push("/dashboard");
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Something went wrong.");
+      setError(
+        err instanceof ApiClientError ? err.detail : "Something went wrong."
+      );
     } finally {
       setLoading(false);
     }
@@ -41,31 +44,52 @@ export default function RegisterPage() {
 
   const strength = RULES.filter((r) => r.test(password)).length;
   const strengthColor =
-    strength <= 1 ? "#FB7185" : strength === 2 ? "#FBBF24" : strength === 3 ? "#A855F7" : "#34D399";
+    strength <= 1
+      ? "#E11D48"
+      : strength === 2
+        ? "#D97706"
+        : strength === 3
+          ? "#7C3AED"
+          : "#059669";
 
   return (
     <div className="auth-shell">
-      {/* Left — Register Form */}
       <div className="auth-panel">
         <div className="w-full max-w-sm">
           <Link href="/" className="flex items-center gap-2.5 mb-10 w-fit">
             <div
               className="w-9 h-9 rounded-xl flex items-center justify-center glow"
               style={{
-                background: "linear-gradient(135deg, rgba(168,85,247,0.28), rgba(139,92,246,0.16))",
-                border: "1px solid rgba(196,181,253,0.28)",
+                background: "linear-gradient(135deg, #7C3AED 0%, #8B5CF6 100%)",
+                color: "#FFFFFF",
               }}
             >
-              <Sparkles size={17} style={{ color: "var(--brand-400)" }} />
+              <Sparkles size={17} />
             </div>
-            <span className="font-bold text-base text-gradient">AGEIS</span>
+            <div>
+              <span className="font-bold text-base text-gradient block leading-none">
+                NOVA
+              </span>
+              <span
+                className="text-[11px]"
+                style={{ color: "var(--text-muted)" }}
+              >
+                Your Personal AI Assistant
+              </span>
+            </div>
           </Link>
 
-          <h1 className="text-2xl font-bold mb-1.5" style={{ color: "var(--text-primary)" }}>
+          <h1
+            className="text-2xl font-bold mb-1.5"
+            style={{ color: "var(--text-primary)" }}
+          >
             Create your account
           </h1>
-          <p className="text-sm mb-8" style={{ color: "var(--text-secondary)" }}>
-            Launch your personal AGEIS AI workspace
+          <p
+            className="text-sm mb-8"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            Launch your personal NOVA AI workspace
           </p>
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-5">
@@ -73,9 +97,9 @@ export default function RegisterPage() {
               <div
                 className="text-sm px-4 py-3 rounded-xl fade-in"
                 style={{
-                  background: "rgba(251, 113, 133, 0.1)",
-                  border: "1px solid rgba(251, 113, 133, 0.25)",
-                  color: "var(--color-danger)",
+                  background: "#FFF1F2",
+                  border: "1px solid #FECDD3",
+                  color: "#BE123C",
                 }}
               >
                 {error}
@@ -86,7 +110,10 @@ export default function RegisterPage() {
               <label
                 htmlFor="email"
                 className="block text-xs font-semibold mb-1.5"
-                style={{ color: "var(--text-secondary)", letterSpacing: "0.05em" }}
+                style={{
+                  color: "var(--text-secondary)",
+                  letterSpacing: "0.05em",
+                }}
               >
                 EMAIL
               </label>
@@ -106,7 +133,10 @@ export default function RegisterPage() {
               <label
                 htmlFor="password"
                 className="block text-xs font-semibold mb-1.5"
-                style={{ color: "var(--text-secondary)", letterSpacing: "0.05em" }}
+                style={{
+                  color: "var(--text-secondary)",
+                  letterSpacing: "0.05em",
+                }}
               >
                 PASSWORD
               </label>
@@ -143,7 +173,9 @@ export default function RegisterPage() {
                       <div
                         key={n}
                         className="flex-1 h-1.5 rounded-full transition-all"
-                        style={{ background: n <= strength ? strengthColor : "var(--bg-panel)" }}
+                        style={{
+                          background: n <= strength ? strengthColor : "#EDE9FE",
+                        }}
                       />
                     ))}
                   </div>
@@ -154,7 +186,11 @@ export default function RegisterPage() {
                         <li
                           key={r.label}
                           className="flex items-center gap-1.5 text-xs"
-                          style={{ color: met ? "var(--color-success)" : "var(--text-muted)" }}
+                          style={{
+                            color: met
+                              ? "var(--color-success)"
+                              : "var(--text-muted)",
+                          }}
                         >
                           {met ? <Check size={12} /> : <Circle size={10} />}
                           {r.label}
@@ -169,7 +205,7 @@ export default function RegisterPage() {
             <button
               type="submit"
               disabled={loading || !allMet}
-              className="btn btn-primary w-full py-3 text-sm font-semibold"
+              className="btn btn-primary w-full py-3 text-sm"
             >
               {loading ? (
                 <span className="flex items-center gap-2 justify-center">
@@ -182,47 +218,73 @@ export default function RegisterPage() {
             </button>
           </form>
 
-          <p className="text-sm text-center mt-6" style={{ color: "var(--text-muted)" }}>
+          <p
+            className="text-sm text-center mt-6"
+            style={{ color: "var(--text-muted)" }}
+          >
             Already have an account?{" "}
-            <Link href="/login" className="font-medium" style={{ color: "var(--brand-400)" }}>
+            <Link
+              href="/login"
+              className="font-semibold"
+              style={{ color: "var(--brand-primary)" }}
+            >
               Sign in
             </Link>
           </p>
         </div>
       </div>
 
-      {/* Right — Value Panel */}
       <div className="auth-side">
         <div className="px-12 max-w-md w-full">
-          <div
-            className="w-14 h-14 rounded-2xl flex items-center justify-center mb-6 glow"
-            style={{
-              background: "linear-gradient(135deg, rgba(168,85,247,0.28), rgba(139,92,246,0.16))",
-              border: "1px solid rgba(196,181,253,0.28)",
-            }}
-          >
-            <Sparkles size={24} style={{ color: "var(--brand-400)" }} />
+          <div className="mb-5">
+            <NovaMascot size={92} />
           </div>
-          <h2 className="text-2xl font-bold mb-3 text-gradient">Built for Deep Focus</h2>
-          <p className="text-sm leading-relaxed mb-8" style={{ color: "var(--text-secondary)" }}>
-            Plan goals, manage daily deadlines, curate personal memory, and collaborate with
-            specialized AI assistants in one unified workspace.
+          <h2 className="text-2xl font-bold mb-2.5 text-gradient">
+            Stay Organised with NOVA
+          </h2>
+          <p
+            className="text-sm leading-relaxed mb-7"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            Your personal AI workspace uniting tasks, study &amp; life planning,
+            Personal Library storage, and controlled memory.
           </p>
           <div className="flex flex-col gap-3 text-left">
             {[
-              { metric: "11", label: "Unified Modules", sub: "Chat, Tasks, Calendar, Memory & more" },
-              { metric: "6", label: "Specialized Agents", sub: "Coding, Research, Task & Browser ready" },
-              { metric: "Local", label: "Privacy-First Ready", sub: "Supports local Ollama & cloud LLMs" },
+              {
+                metric: "AI",
+                label: "Top-Bar NOVA Assistant",
+                sub: "Ask NOVA anything from any page",
+              },
+              {
+                metric: "Docs",
+                label: "Personal Library",
+                sub: "Upload PDFs, DOCX, and organized notes",
+              },
+              {
+                metric: "Plan",
+                label: "Tasks & Planner",
+                sub: "Deadlines, study blocks, and goal progress",
+              },
             ].map((s) => (
               <div key={s.label} className="card p-3.5 flex items-center gap-4">
-                <div className="text-xl font-bold text-gradient min-w-[54px] text-center">
+                <div
+                  className="text-xs font-bold px-2.5 py-1.5 rounded-xl min-w-[56px] text-center"
+                  style={{ background: "#F3EEFF", color: "#6D28D9" }}
+                >
                   {s.metric}
                 </div>
                 <div>
-                  <div className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+                  <div
+                    className="text-sm font-semibold"
+                    style={{ color: "var(--text-primary)" }}
+                  >
                     {s.label}
                   </div>
-                  <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                  <div
+                    className="text-xs"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
                     {s.sub}
                   </div>
                 </div>

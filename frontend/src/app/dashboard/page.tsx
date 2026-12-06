@@ -1,1057 +1,1298 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Activity,
+  AlertCircle,
   ArrowRight,
-  ArrowUpRight,
-  BookOpen,
-  Bot,
   Brain,
   Calendar,
   CheckCircle2,
-  CheckSquare,
   Clock,
   Code2,
-  Cpu,
+  FlaskConical,
   Globe,
-  ListChecks,
-  MessageSquare,
-  NotebookPen,
+  Mic,
+  Pencil,
+  Play,
   Plus,
   Search,
   Send,
-  Shield,
   Sparkles,
-  StickyNote,
-  Target,
-  TrendingUp,
+  Trash2,
+  Upload,
+  Workflow,
   X,
 } from "lucide-react";
-import { createTask, type TaskPriority } from "@/lib/api-client";
-import { useWorkspace } from "@/contexts/workspace-context";
+import {
+  createTask,
+  deleteTask,
+  updateTask,
+  type Task,
+  type TaskPriority,
+  type TaskStatus,
+} from "@/lib/api-client";
+import { useAuth } from "@/contexts/auth-context";
+import {
+  useWorkspace,
+  type NovaAgentId,
+  type TaskCategory,
+} from "@/contexts/workspace-context";
 import { useToast } from "@/contexts/toast-context";
 
-const SUGGESTED_PROMPTS = [
-  "Prioritize my tasks for today",
-  "Break down my Q4 product goal",
-  "Summarize today's focus timeline",
-  "Draft an executive status update",
+type TimelineFilter = "today" | "upcoming";
+
+const TASK_CATEGORIES: TaskCategory[] = [
+  "Work",
+  "Study",
+  "Personal",
+  "Meeting",
+  "Project",
+  "General",
 ];
 
-const WEEKLY_ACTIVITY = [
-  { day: "Mon", completed: 5, planned: 6 },
-  { day: "Tue", completed: 7, planned: 8 },
-  { day: "Wed", completed: 4, planned: 6 },
-  { day: "Thu", completed: 6, planned: 7 },
-  { day: "Fri", completed: 8, planned: 9 },
-  { day: "Sat", completed: 3, planned: 4 },
-  { day: "Sun", completed: 4, planned: 5 },
-];
+function todayLocalDateStr(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
 
-export default function DashboardPage() {
+function toLocalDateStr(iso: string): string {
+  const d = new Date(iso);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function toLocalTimeInput(iso: string): string {
+  const d = new Date(iso);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function formatDisplayTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function formatPlannerTime(hhmm: string): string {
+  const [hRaw, mRaw] = hhmm.split(":");
+  const h = Number(hRaw ?? 0);
+  const m = Number(mRaw ?? 0);
+  const d = new Date();
+  d.setHours(h, m, 0, 0);
+  return d.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+export default function HomeDashboardPage() {
   const router = useRouter();
+  const { user } = useAuth();
   const { toast } = useToast();
   const {
     backendState,
     backendMessage,
     tasks,
-    tasksSource,
+    tasksLoading,
+    tasksError,
     refreshTasks,
+    libraryItems,
+    uploadFilesToLibrary,
     memories,
-    addMemory,
-    events,
-    agents,
-    providers,
-    selectedProvider,
-    setSelectedProvider,
+    plannerEvents,
+    automations,
+    executions,
+    runAutomation,
+    notifications,
+    markAllNotificationsRead,
+    profilePrefs,
     setPendingChatPrompt,
+    getTaskCategory,
+    setTaskCategory,
+    agentStatuses,
+    toggleAgentStatus,
   } = useWorkspace();
 
-  // Compact AI Assistant Widget state
-  const [assistantInput, setAssistantInput] = useState("");
-  const [assistantReply, setAssistantReply] = useState<string | null>(null);
-  const [assistantBusy, setAssistantBusy] = useState(false);
-
-  // Quick Task Modal state
-  const [taskModalOpen, setTaskModalOpen] = useState(false);
-  const [taskTitle, setTaskTitle] = useState("");
-  const [taskDesc, setTaskDesc] = useState("");
-  const [taskPriority, setTaskPriority] = useState<TaskPriority>("medium");
-  const [taskSubmitting, setTaskSubmitting] = useState(false);
-
-  // Quick Note Modal state
-  const [noteModalOpen, setNoteModalOpen] = useState(false);
-  const [noteTitle, setNoteTitle] = useState("");
-  const [noteBody, setNoteBody] = useState("");
-  const [noteCategory, setNoteCategory] = useState<"note" | "goal" | "preference">("note");
-
-  // Derived metrics for Today at a Glance
-  const metrics = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const todaysTasks = tasks.filter((t) => {
-      if (t.status === "done") return false;
-      if (!t.due_at) return true;
-      return t.due_at.slice(0, 10) <= todayStr;
-    }).length;
-    const completedTasks = tasks.filter((t) => t.status === "done").length;
-    const upcomingDeadlines = tasks.filter(
-      (t) => t.status !== "done" && Boolean(t.due_at)
-    ).length;
-    const activeGoals = memories.filter((m) => m.category === "goal").length;
-    const totalTasks = tasks.length || 1;
-    const completionPct = Math.round((completedTasks / totalTasks) * 100);
-
-    return {
-      todaysTasks,
-      completedTasks,
-      upcomingDeadlines,
-      activeGoals,
-      completionPct,
+  // Dynamic time-based greeting & clock
+  const [greeting, setGreeting] = useState("Good Morning");
+  const [nowMs, setNowMs] = useState<number>(0);
+  useEffect(() => {
+    const updateClock = () => {
+      const d = new Date();
+      setNowMs(d.getTime());
+      const hour = d.getHours();
+      if (hour < 12) setGreeting("Good Morning");
+      else if (hour < 17) setGreeting("Good Afternoon");
+      else setGreeting("Good Evening");
     };
-  }, [tasks, memories]);
+    const t = setTimeout(updateClock, 0);
+    return () => clearTimeout(t);
+  }, []);
 
-  // Combined Daily Timeline
-  const timelineItems = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const eventItems = events
-      .filter((e) => e.date >= todayStr)
-      .slice(0, 4)
-      .map((e) => ({
-        id: e.id,
-        time: e.date === todayStr ? e.time : e.date.slice(5),
-        title: e.title,
-        tag: e.category,
-        done: false,
-      }));
+  const userName =
+    profilePrefs.displayName.trim() || user?.email?.split("@")[0] || "There";
 
-    const taskItems = tasks
-      .filter((t) => t.due_at)
-      .slice(0, 3)
-      .map((t) => ({
-        id: t.id,
-        time: new Date(t.due_at as string).toLocaleTimeString(undefined, {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        title: t.title,
-        tag: t.priority,
-        done: t.status === "done",
-      }));
+  // AI Assistant Prompt Bar state
+  const [promptInput, setPromptInput] = useState("");
 
-    return [...eventItems, ...taskItems].slice(0, 5);
-  }, [events, tasks]);
+  // Mission Timeline state & Add/Edit Task modal state
+  const [timelineFilter, setTimelineFilter] = useState<TimelineFilter>("today");
+  const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [formTitle, setFormTitle] = useState("");
+  const [formDesc, setFormDesc] = useState("");
+  const [formDeadlineDate, setFormDeadlineDate] = useState(todayLocalDateStr);
+  const [formDeadlineTime, setFormDeadlineTime] = useState("10:00");
+  const [formPriority, setFormPriority] = useState<TaskPriority>("medium");
+  const [formCategory, setFormCategory] = useState<TaskCategory>("Work");
+  const [savingTask, setSavingTask] = useState(false);
 
-  const handleWidgetSend = (promptText?: string) => {
-    const query = (promptText ?? assistantInput).trim();
-    if (!query) return;
-    setAssistantBusy(true);
-    setAssistantInput("");
+  // Quick Workflow Runner modal state
+  const [workflowModalOpen, setWorkflowModalOpen] = useState(false);
+  const [runningWorkflowId, setRunningWorkflowId] = useState<string | null>(
+    null
+  );
 
-    // Provide an immediate helpful preview in-card while offering one-click handoff to full AI Chat
-    setTimeout(() => {
-      const openCount = tasks.filter((t) => t.status !== "done").length;
-      const goalCount = memories.filter((m) => m.category === "goal").length;
-      setAssistantReply(
-        `Preview for "${query}": You currently have ${openCount} open task${
-          openCount === 1 ? "" : "s"
-        } and ${goalCount} active goal${
-          goalCount === 1 ? "" : "s"
-        }. Open the full AI Assistant workspace to stream a complete response with conversation history.`
-      );
-      setPendingChatPrompt(query);
-      setAssistantBusy(false);
-    }, 320);
-  };
+  // Quick Access file upload input
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleStartConversation = () => {
-    if (assistantInput.trim()) {
-      setPendingChatPrompt(assistantInput.trim());
+  const handleAssistantPromptSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = promptInput.trim();
+    if (trimmed) {
+      setPendingChatPrompt(trimmed);
+      setPromptInput("");
     }
     router.push("/dashboard/chat");
   };
 
-  const handleCreateQuickTask = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!taskTitle.trim()) return;
-    setTaskSubmitting(true);
-    try {
-      await createTask({
-        title: taskTitle.trim(),
-        description: taskDesc.trim() || null,
-        priority: taskPriority,
+  // ── 2. NOVA AI Agents ─────────────────────────────────────────
+  const activeMemoryCount = useMemo(
+    () => memories.filter((m) => m.activeInContext).length,
+    [memories]
+  );
+
+  const novaAgents: Array<{
+    id: NovaAgentId;
+    name: string;
+    subtitle: string;
+    href: string;
+    Icon: typeof Code2;
+  }> = [
+    {
+      id: "coding",
+      name: "Coding Agent",
+      subtitle: "Prompt lab & code assistant",
+      href: "/dashboard/sandbox",
+      Icon: Code2,
+    },
+    {
+      id: "research",
+      name: "Research Agent",
+      subtitle: `${libraryItems.length} library doc${libraryItems.length === 1 ? "" : "s"}`,
+      href: "/dashboard/library",
+      Icon: Search,
+    },
+    {
+      id: "memory",
+      name: "Memory Agent",
+      subtitle: `${activeMemoryCount} active memor${activeMemoryCount === 1 ? "y" : "ies"}`,
+      href: "/dashboard/memory",
+      Icon: Brain,
+    },
+    {
+      id: "browser",
+      name: "Browser Agent",
+      subtitle: "Live AI assistant & actions",
+      href: "/dashboard/chat",
+      Icon: Globe,
+    },
+  ];
+
+  // ── 3. Mission Timeline (Today's schedule + DB tasks) ─────────
+  const todayKey = todayLocalDateStr();
+
+  const timelineEntries = useMemo(() => {
+    type TimelineEntry =
+      | {
+          kind: "task";
+          id: string;
+          sortMs: number;
+          timeLabel: string;
+          dateLabel: string;
+          title: string;
+          category: TaskCategory;
+          done: boolean;
+          overdue: boolean;
+          task: Task;
+        }
+      | {
+          kind: "event";
+          id: string;
+          sortMs: number;
+          timeLabel: string;
+          dateLabel: string;
+          title: string;
+          category: string;
+          done: boolean;
+          overdue: false;
+        };
+
+    const entries: TimelineEntry[] = [];
+
+    for (const task of tasks) {
+      const taskDate = task.due_at ? toLocalDateStr(task.due_at) : null;
+      const isDueTodayOrEarlier = !taskDate || taskDate <= todayKey;
+      if (timelineFilter === "today" && !isDueTodayOrEarlier) {
+        continue;
+      }
+
+      const isDone = task.status === "done";
+      const isOverdue =
+        !isDone &&
+        Boolean(task.due_at) &&
+        nowMs > 0 &&
+        new Date(task.due_at as string).getTime() < nowMs;
+
+      entries.push({
+        kind: "task",
+        id: `task-${task.id}`,
+        sortMs: task.due_at
+          ? new Date(task.due_at).getTime()
+          : new Date(task.created_at).getTime(),
+        timeLabel: task.due_at ? formatDisplayTime(task.due_at) : "Anytime",
+        dateLabel:
+          taskDate && taskDate !== todayKey
+            ? new Date(task.due_at as string).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+              })
+            : "Today",
+        title: task.title,
+        category: getTaskCategory(task),
+        done: isDone,
+        overdue: isOverdue,
+        task,
       });
+    }
+
+    for (const ev of plannerEvents) {
+      if (timelineFilter === "today" && ev.date !== todayKey) {
+        continue;
+      }
+      if (timelineFilter === "upcoming" && ev.date < todayKey) {
+        continue;
+      }
+      const evMs = new Date(`${ev.date}T${ev.startTime}:00`).getTime();
+      entries.push({
+        kind: "event",
+        id: `evt-${ev.id}`,
+        sortMs: evMs,
+        timeLabel: formatPlannerTime(ev.startTime),
+        dateLabel:
+          ev.date === todayKey
+            ? "Today"
+            : new Date(`${ev.date}T00:00:00`).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+              }),
+        title: ev.title,
+        category: ev.kind.charAt(0).toUpperCase() + ev.kind.slice(1),
+        done: false,
+        overdue: false,
+      });
+    }
+
+    return entries.sort((a, b) => a.sortMs - b.sortMs);
+  }, [tasks, plannerEvents, timelineFilter, todayKey, nowMs, getTaskCategory]);
+
+  // ── 4. Live Intelligence Feed (Right Column, Top) ─────────────
+  const feedItems = useMemo(() => {
+    const items: Array<{
+      id: string;
+      badge: string;
+      badgeBg: string;
+      badgeColor: string;
+      title: string;
+      detail: string;
+      time: string;
+      href: string;
+    }> = [];
+
+    const overdueTasks = tasks.filter(
+      (t) =>
+        t.status !== "done" &&
+        t.status !== "cancelled" &&
+        t.due_at &&
+        nowMs > 0 &&
+        new Date(t.due_at).getTime() < nowMs
+    );
+    for (const t of overdueTasks.slice(0, 2)) {
+      items.push({
+        id: `overdue-${t.id}`,
+        badge: "Overdue",
+        badgeBg: "#FFF1F2",
+        badgeColor: "#BE123C",
+        title: t.title,
+        detail: `Due ${formatDisplayTime(t.due_at as string)} · Needs reschedule`,
+        time: "Alert",
+        href: "/dashboard/tasks",
+      });
+    }
+
+    const pendingReviews = tasks.filter(
+      (t) =>
+        t.status !== "done" &&
+        t.status !== "cancelled" &&
+        (t.priority === "urgent" || t.priority === "high")
+    );
+    for (const t of pendingReviews.slice(0, 2)) {
+      if (overdueTasks.some((o) => o.id === t.id)) continue;
+      items.push({
+        id: `review-${t.id}`,
+        badge: "Pending Review",
+        badgeBg: "#FFFBEB",
+        badgeColor: "#B45309",
+        title: t.title,
+        detail: `${t.priority.toUpperCase()} priority task waiting for completion`,
+        time: t.due_at ? formatDisplayTime(t.due_at) : "Today",
+        href: "/dashboard/tasks",
+      });
+    }
+
+    for (const ev of plannerEvents
+      .filter((e) => e.date >= todayKey)
+      .slice(0, 2)) {
+      items.push({
+        id: `meeting-${ev.id}`,
+        badge: ev.kind === "exam" ? "Deadline" : "Schedule",
+        badgeBg: "#EDE9FE",
+        badgeColor: "#6D28D9",
+        title: ev.title,
+        detail: `${ev.date === todayKey ? "Today" : ev.date} · ${formatPlannerTime(ev.startTime)}`,
+        time: formatPlannerTime(ev.startTime),
+        href: "/dashboard/planner",
+      });
+    }
+
+    for (const exec of executions.slice(0, 1)) {
+      items.push({
+        id: `exec-${exec.id}`,
+        badge: exec.status === "success" ? "Workflow" : "Workflow Alert",
+        badgeBg: exec.status === "success" ? "#ECFDF5" : "#FFF1F2",
+        badgeColor: exec.status === "success" ? "#059669" : "#BE123C",
+        title: exec.automationName,
+        detail: exec.summary,
+        time: exec.ranAt,
+        href: "/dashboard/automations",
+      });
+    }
+
+    for (const n of notifications.filter((item) => !item.read).slice(0, 2)) {
+      items.push({
+        id: `notif-${n.id}`,
+        badge: "Update",
+        badgeBg: "#F3EEFF",
+        badgeColor: "#6D28D9",
+        title: n.title,
+        detail: n.detail,
+        time: n.time,
+        href: n.href ?? "/dashboard/chat",
+      });
+    }
+
+    items.push({
+      id: "sys-status",
+      badge: "System",
+      badgeBg: backendState === "connected" ? "#ECFDF5" : "#FFF1F2",
+      badgeColor: backendState === "connected" ? "#059669" : "#BE123C",
+      title:
+        backendState === "connected"
+          ? "NOVA Core Online"
+          : backendState === "offline"
+            ? "Backend Offline"
+            : "Checking System Status",
+      detail: backendMessage,
+      time: "Live",
+      href: "/dashboard/settings",
+    });
+
+    return items.slice(0, 6);
+  }, [
+    tasks,
+    plannerEvents,
+    executions,
+    notifications,
+    backendState,
+    backendMessage,
+    nowMs,
+    todayKey,
+  ]);
+
+  // ── Task CRUD Handlers ────────────────────────────────────────
+  const openAddTask = () => {
+    setEditingTask(null);
+    setFormTitle("");
+    setFormDesc("");
+    setFormDeadlineDate(todayLocalDateStr());
+    setFormDeadlineTime("10:00");
+    setFormPriority("medium");
+    setFormCategory("Work");
+    setTaskModalOpen(true);
+  };
+
+  const openEditTask = (task: Task) => {
+    setEditingTask(task);
+    setFormTitle(task.title);
+    setFormDesc(task.description ?? "");
+    setFormDeadlineDate(
+      task.due_at ? toLocalDateStr(task.due_at) : todayLocalDateStr()
+    );
+    setFormDeadlineTime(task.due_at ? toLocalTimeInput(task.due_at) : "10:00");
+    setFormPriority(task.priority);
+    setFormCategory(getTaskCategory(task));
+    setTaskModalOpen(true);
+  };
+
+  const handleSaveTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formTitle.trim()) return;
+    setSavingTask(true);
+
+    try {
+      let dueIso: string | null = null;
+      if (formDeadlineDate) {
+        const timePart = formDeadlineTime || "09:00";
+        dueIso = new Date(`${formDeadlineDate}T${timePart}:00`).toISOString();
+      } else if (formDeadlineTime) {
+        dueIso = new Date(
+          `${todayLocalDateStr()}T${formDeadlineTime}:00`
+        ).toISOString();
+      }
+
+      if (editingTask) {
+        const updated = await updateTask(editingTask.id, {
+          title: formTitle.trim(),
+          description: formDesc.trim() || null,
+          priority: formPriority,
+          due_at: dueIso,
+        });
+        setTaskCategory(updated.id, formCategory);
+        toast({
+          title: "Task updated",
+          description: formTitle.trim(),
+          variant: "success",
+        });
+      } else {
+        const created = await createTask({
+          title: formTitle.trim(),
+          description: formDesc.trim() || null,
+          priority: formPriority,
+          due_at: dueIso,
+          source: "user",
+        });
+        setTaskCategory(created.id, formCategory);
+        if (formDeadlineDate && formDeadlineDate > todayKey) {
+          setTimelineFilter("upcoming");
+        }
+        toast({
+          title: "Task added to Mission Timeline & Tasks",
+          description: formTitle.trim(),
+          variant: "success",
+        });
+      }
+
+      await refreshTasks();
+      setTaskModalOpen(false);
+    } catch (err) {
+      toast({
+        title: "Task save failed",
+        description:
+          err instanceof Error
+            ? err.message
+            : "Make sure backend API is running.",
+        variant: "error",
+      });
+    } finally {
+      setSavingTask(false);
+    }
+  };
+
+  const handleToggleTask = async (task: Task) => {
+    const nextStatus: TaskStatus = task.status === "done" ? "todo" : "done";
+    try {
+      await updateTask(task.id, { status: nextStatus });
       await refreshTasks();
       toast({
-        title: "Task created",
-        description: `"${taskTitle.trim()}" added to your tasks.`,
+        title: nextStatus === "done" ? "Task completed" : "Task reopened",
+        description: task.title,
+        variant: nextStatus === "done" ? "success" : "info",
+      });
+    } catch (err) {
+      toast({
+        title: "Could not update task",
+        description: err instanceof Error ? err.message : "Backend error",
+        variant: "error",
+      });
+    }
+  };
+
+  const handleDeleteTask = async (task: Task) => {
+    try {
+      await deleteTask(task.id);
+      await refreshTasks();
+      toast({
+        title: "Task deleted",
+        description: task.title,
+        variant: "info",
+      });
+    } catch (err) {
+      toast({
+        title: "Could not delete task",
+        description: err instanceof Error ? err.message : "Backend error",
+        variant: "error",
+      });
+    }
+  };
+
+  const handleDirectUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    try {
+      const saved = await uploadFilesToLibrary(files, "pdfs");
+      toast({
+        title: `Uploaded ${saved.length} file${saved.length > 1 ? "s" : ""}`,
+        description: "Saved to your Personal Library.",
         variant: "success",
       });
-      setTaskTitle("");
-      setTaskDesc("");
-      setTaskModalOpen(false);
     } catch {
       toast({
-        title: "Saved locally (Demo mode)",
-        description: "Backend is offline — open Tasks to manage your workspace list.",
-        variant: "warning",
+        title: "Upload failed",
+        description: "Could not store file in browser library storage.",
+        variant: "error",
       });
-      setTaskModalOpen(false);
     } finally {
-      setTaskSubmitting(false);
+      e.target.value = "";
     }
   };
 
-  const handleSaveNote = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!noteTitle.trim() || !noteBody.trim()) return;
-    addMemory({
-      title: noteTitle.trim(),
-      content: noteBody.trim(),
-      category: noteCategory,
-      pinned: false,
-    });
+  const handleRunWorkflow = async (wfId: string, wfName: string) => {
+    setRunningWorkflowId(wfId);
+    const exec = await runAutomation(wfId);
+    setRunningWorkflowId(null);
     toast({
-      title: "Note saved to Memory",
-      description: `"${noteTitle.trim()}" is now stored in your Memory workspace.`,
-      variant: "success",
+      title:
+        exec.status === "success"
+          ? `Workflow ran: ${wfName}`
+          : `Workflow failed: ${wfName}`,
+      description: exec.errorDetail ?? exec.summary,
+      variant: exec.status === "success" ? "success" : "error",
     });
-    setNoteTitle("");
-    setNoteBody("");
-    setNoteModalOpen(false);
   };
 
-  const agentIcon = (id: string) => {
-    switch (id) {
-      case "coding":
-        return Code2;
-      case "research":
-        return Search;
-      case "memory":
-        return Brain;
-      case "task":
-        return ListChecks;
-      case "browser":
-        return Globe;
-      default:
-        return Cpu;
-    }
-  };
+  const unreadNotifCount = notifications.filter((n) => !n.read).length;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col gap-6 fade-in">
-      {/* ── Welcome Section ─────────────────────────────────── */}
-      <section
-        className="card p-6 sm:p-7 relative overflow-hidden"
-        style={{
-          background:
-            "linear-gradient(135deg, rgba(41, 29, 64, 0.92) 0%, rgba(33, 23, 53, 0.94) 60%, rgba(23, 16, 39, 0.98) 100%)",
-          borderColor: "rgba(196, 181, 253, 0.18)",
-        }}
-      >
-        <div
-          className="absolute -right-12 -top-12 w-56 h-56 rounded-full pointer-events-none"
-          style={{
-            background: "radial-gradient(circle, rgba(168,85,247,0.18), transparent 70%)",
-          }}
-        />
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium mb-3"
-              style={{
-                background: "rgba(168, 85, 247, 0.14)",
-                border: "1px solid rgba(196, 181, 253, 0.22)",
-                color: "#C4B5FD",
-              }}
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 fade-in">
+      {/* Hidden file input for Quick Access -> Upload Files */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept=".pdf,.docx,.doc,.txt,.md"
+        onChange={(e) => void handleDirectUpload(e)}
+        className="hidden"
+      />
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* ══ LEFT / CENTRAL MAIN CONTENT (lg:col-span-8) ══════════ */}
+        <div className="lg:col-span-8 flex flex-col gap-6 min-w-0">
+          {/* 1. Greeting */}
+          <section aria-label="Greeting" className="pt-1">
+            <h1
+              suppressHydrationWarning
+              className="text-2xl sm:text-3xl font-bold tracking-tight"
+              style={{ color: "var(--text-primary)" }}
             >
-              <Sparkles size={13} />
-              AGEIS Workspace Overview
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight mb-2 text-gradient">
-              Good morning, Welcome to AGEIS.
+              {greeting}, {userName}!
             </h1>
-            <p className="text-sm sm:text-[15px]" style={{ color: "var(--text-secondary)" }}>
-              Your personal AI workspace. Stay organised, focused and one step ahead.
+            <p
+              className="text-sm mt-1"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              Stay organized, launch your AI agents, and track today&apos;s
+              mission timeline.
             </p>
-          </div>
+          </section>
 
-          {/* Compact Assistant Connection Status */}
-          <div
-            className="flex items-center gap-3.5 px-4 py-3 rounded-2xl shrink-0"
-            style={{
-              background: "rgba(16, 11, 28, 0.65)",
-              border: "1px solid var(--border-subtle)",
-            }}
-          >
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+          {/* 2. Taller AI Assistant Prompt Bar (aligned with NOVA AI Agents panel width) */}
+          <section aria-label="AI Assistant Prompt Bar">
+            <form
+              onSubmit={handleAssistantPromptSubmit}
+              className="card px-5 py-4 min-h-[82px] flex items-center gap-3.5 transition-all"
               style={{
-                background:
-                  backendState === "connected"
-                    ? "rgba(52, 211, 153, 0.14)"
-                    : "rgba(168, 85, 247, 0.14)",
-                border:
-                  backendState === "connected"
-                    ? "1px solid rgba(52, 211, 153, 0.3)"
-                    : "1px solid rgba(196, 181, 253, 0.22)",
+                borderColor: "rgba(124, 58, 237, 0.22)",
+                boxShadow: "0 6px 24px rgba(109, 40, 217, 0.08)",
               }}
             >
-              <Activity
-                size={18}
-                style={{
-                  color:
-                    backendState === "connected"
-                      ? "var(--color-success)"
-                      : "#C4B5FD",
-                }}
-              />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span
-                  className={`status-dot ${
-                    backendState === "connected"
-                      ? "online"
-                      : backendState === "offline"
-                      ? "offline"
-                      : "loading"
-                  }`}
-                />
-                <span className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
-                  {backendState === "connected"
-                    ? "AI Service Connected"
-                    : backendState === "offline"
-                    ? "AI Service Offline (Demo Ready)"
-                    : "Connecting to AI Service…"}
-                </span>
-              </div>
-              <p className="text-[11px] mt-0.5" style={{ color: "var(--text-secondary)" }}>
-                {backendMessage}
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Today at a Glance ───────────────────────────────── */}
-      <section aria-label="Today at a glance">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-semibold tracking-wide" style={{ color: "var(--text-primary)" }}>
-            Today at a Glance
-          </h2>
-          <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-            {tasksSource === "backend" ? "Synced with backend" : "Demonstration dataset"}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {[
-            {
-              label: "Today's Tasks",
-              value: metrics.todaysTasks,
-              sub: "Open items requiring focus",
-              Icon: CheckSquare,
-              href: "/dashboard/tasks",
-              accent: "linear-gradient(135deg, rgba(168,85,247,0.22), rgba(139,92,246,0.1))",
-            },
-            {
-              label: "Completed Tasks",
-              value: metrics.completedTasks,
-              sub: `${metrics.completionPct}% overall completion`,
-              Icon: CheckCircle2,
-              href: "/dashboard/tasks",
-              accent: "linear-gradient(135deg, rgba(139,92,246,0.22), rgba(196,181,253,0.08))",
-            },
-            {
-              label: "Upcoming Deadlines",
-              value: metrics.upcomingDeadlines,
-              sub: "Scheduled due dates tracked",
-              Icon: Clock,
-              href: "/dashboard/calendar",
-              accent: "linear-gradient(135deg, rgba(196,181,253,0.2), rgba(168,85,247,0.1))",
-            },
-            {
-              label: "Active Goals",
-              value: metrics.activeGoals,
-              sub: "Pinned in Memory & Planner",
-              Icon: Target,
-              href: "/dashboard/memory",
-              accent: "linear-gradient(135deg, rgba(168,85,247,0.2), rgba(124,58,237,0.14))",
-            },
-          ].map(({ label, value, sub, Icon, href, accent }) => (
-            <Link
-              key={label}
-              href={href}
-              className="card card-hover p-5 flex items-start justify-between gap-4"
-            >
-              <div>
-                <p className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
-                  {label}
-                </p>
-                <p className="text-3xl font-bold mt-2 mb-1" style={{ color: "var(--text-primary)" }}>
-                  {value}
-                </p>
-                <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  {sub}
-                </p>
-              </div>
               <div
-                className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
-                style={{
-                  background: accent,
-                  border: "1px solid rgba(196, 181, 253, 0.2)",
-                }}
+                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                style={{ background: "#F3EEFF", color: "#7C3AED" }}
               >
-                <Icon size={20} style={{ color: "#C4B5FD" }} />
+                <Sparkles size={19} />
               </div>
-            </Link>
-          ))}
-        </div>
-      </section>
 
-      {/* ── Main Bento Grid: AI Assistant Widget + Quick Actions + Daily Timeline ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* AI Assistant Widget (replaces any old JARVIS orb) */}
-        <section className="lg:col-span-7 card p-5 sm:p-6 flex flex-col justify-between gap-5">
-          <div>
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-3">
-                <div
-                  className="w-10 h-10 rounded-xl flex items-center justify-center glow"
-                  style={{
-                    background: "linear-gradient(135deg, #A855F7, #8B5CF6)",
-                    color: "#FAF5FF",
-                  }}
-                >
-                  <Sparkles size={18} />
-                </div>
-                <div>
-                  <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
-                    Ask AGEIS anything
-                  </h2>
-                  <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                    Conversational workspace assistant · Context-aware guidance
-                  </p>
-                </div>
-              </div>
+              <input
+                type="text"
+                value={promptInput}
+                onChange={(e) => setPromptInput(e.target.value)}
+                placeholder="Ask anything to get started..."
+                aria-label="Ask anything to get started"
+                className="flex-1 min-w-0 bg-transparent text-sm sm:text-base outline-none py-2"
+                style={{ color: "var(--text-primary)" }}
+              />
 
               <button
-                onClick={handleStartConversation}
-                className="btn btn-primary btn-sm"
+                type="submit"
+                aria-label="Send to NOVA AI Assistant"
+                className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform hover:scale-[1.03] cursor-pointer"
+                style={{
+                  background: "#7C3AED",
+                  color: "#FFFFFF",
+                  boxShadow: "0 4px 14px rgba(124, 58, 237, 0.28)",
+                }}
               >
-                Start conversation
-                <ArrowRight size={13} />
+                <Send size={17} />
               </button>
+            </form>
+          </section>
+
+          {/* 3. NOVA AI Agents */}
+          <section aria-label="NOVA AI Agents" className="card p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <div>
+                <h2
+                  className="text-base font-bold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  NOVA AI Agents
+                </h2>
+                <p
+                  className="text-xs mt-0.5"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Specialized assistants ready for coding, research, memory, and
+                  chat
+                </p>
+              </div>
+              <Link
+                href="/dashboard/sandbox"
+                className="text-xs font-semibold flex items-center gap-1 shrink-0 hover:underline"
+                style={{ color: "#7C3AED" }}
+              >
+                View All
+                <ArrowRight size={13} />
+              </Link>
             </div>
 
-            {/* Suggested Prompts */}
-            <div className="flex flex-wrap gap-2 mb-4">
-              {SUGGESTED_PROMPTS.map((prompt) => (
-                <button
-                  key={prompt}
-                  onClick={() => handleWidgetSend(prompt)}
-                  className="px-3 py-1.5 rounded-xl text-xs transition-all hover:border-[#A855F7]"
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+              {novaAgents.map(({ id, name, subtitle, href, Icon }) => {
+                const status = agentStatuses[id];
+                const isActive = status === "active";
+
+                return (
+                  <div
+                    key={id}
+                    className="panel-secondary card-hover p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <Link
+                        href={href}
+                        className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                        style={{ background: "#FFFFFF", color: "#7C3AED" }}
+                        aria-label={`Open ${name}`}
+                      >
+                        <Icon size={17} />
+                      </Link>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleAgentStatus(id)}
+                        title="Toggle Active / Standby"
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold cursor-pointer transition-colors"
+                        style={{
+                          background: isActive ? "#ECFDF5" : "#F3EEFF",
+                          color: isActive ? "#059669" : "#6D28D9",
+                          border: "1px solid",
+                          borderColor: isActive
+                            ? "rgba(5, 150, 105, 0.22)"
+                            : "rgba(124, 58, 237, 0.18)",
+                        }}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full"
+                          style={{
+                            background: isActive ? "#059669" : "#8B5CF6",
+                          }}
+                        />
+                        {isActive ? "Active" : "Standby"}
+                      </button>
+                    </div>
+
+                    <Link href={href} className="block min-w-0">
+                      <div
+                        className="text-xs font-bold truncate"
+                        style={{ color: "var(--text-primary)" }}
+                      >
+                        {name}
+                      </div>
+                      <div
+                        className="text-[11px] mt-0.5 truncate"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        {subtitle}
+                      </div>
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 4. Mission Timeline */}
+          <section
+            aria-label="Mission Timeline"
+            className="card p-5 sm:p-6 flex flex-col gap-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2
+                  className="text-base font-bold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  Mission Timeline
+                </h2>
+                <p
+                  className="text-xs mt-0.5"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Today&apos;s schedule, priorities, and completion status
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  className="flex p-1 rounded-xl text-xs font-medium"
                   style={{
-                    background: "rgba(41, 29, 64, 0.8)",
+                    background: "#F7F4FF",
                     border: "1px solid var(--border-subtle)",
-                    color: "var(--text-secondary)",
                   }}
                 >
-                  {prompt}
+                  {(
+                    [
+                      { id: "today", label: "Today" },
+                      { id: "upcoming", label: "Upcoming" },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setTimelineFilter(tab.id)}
+                      className="px-2.5 py-1 rounded-lg transition-all cursor-pointer"
+                      style={{
+                        background:
+                          timelineFilter === tab.id ? "#7C3AED" : "transparent",
+                        color:
+                          timelineFilter === tab.id
+                            ? "#FFFFFF"
+                            : "var(--text-secondary)",
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={openAddTask}
+                  className="btn btn-primary btn-sm"
+                >
+                  <Plus size={14} />
+                  Add Task
                 </button>
+
+                <Link
+                  href="/dashboard/planner"
+                  className="btn btn-ghost btn-sm"
+                >
+                  View Full Schedule
+                </Link>
+              </div>
+            </div>
+
+            {tasksError && (
+              <div
+                className="text-xs rounded-xl p-3 flex items-center gap-2"
+                style={{
+                  background: "#FFF1F2",
+                  border: "1px solid #FECDD3",
+                  color: "#BE123C",
+                }}
+              >
+                <AlertCircle size={14} />
+                <span>{tasksError}</span>
+              </div>
+            )}
+
+            {tasksLoading ? (
+              <div className="space-y-2.5">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="skeleton h-14" />
+                ))}
+              </div>
+            ) : timelineEntries.length === 0 ? (
+              <div className="panel-secondary empty-state py-10">
+                <Calendar size={26} style={{ color: "#7C3AED" }} />
+                <h3>No items scheduled</h3>
+                <p>
+                  Click Add Task to schedule a task or open View Full Schedule
+                  to plan your day.
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2.5 max-h-[380px] overflow-y-auto pr-1">
+                {timelineEntries.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="panel-secondary px-4 py-3 flex items-center justify-between gap-3"
+                    style={{
+                      background: entry.done ? "#FAF8FF" : "#FFFFFF",
+                      borderColor: entry.overdue ? "#FDA4AF" : undefined,
+                    }}
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      {entry.kind === "task" ? (
+                        <input
+                          type="checkbox"
+                          checked={entry.done}
+                          onChange={() => void handleToggleTask(entry.task)}
+                          aria-label={`Mark ${entry.title} complete`}
+                          className="w-4 h-4 rounded accent-[#7C3AED] cursor-pointer shrink-0"
+                        />
+                      ) : (
+                        <span
+                          className="w-4 h-4 rounded-full flex items-center justify-center shrink-0"
+                          style={{ background: "#EDE9FE", color: "#7C3AED" }}
+                        >
+                          <Clock size={10} />
+                        </span>
+                      )}
+
+                      <div className="w-20 shrink-0">
+                        <div
+                          className="text-xs font-semibold"
+                          style={{
+                            color: entry.overdue ? "#BE123C" : "#6D28D9",
+                          }}
+                        >
+                          {entry.timeLabel}
+                        </div>
+                        {entry.dateLabel !== "Today" && (
+                          <div
+                            className="text-[10px]"
+                            style={{ color: "var(--text-muted)" }}
+                          >
+                            {entry.dateLabel}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className={`text-sm font-medium truncate ${
+                            entry.done ? "line-through" : ""
+                          }`}
+                          style={{
+                            color: entry.done
+                              ? "var(--text-muted)"
+                              : "var(--text-primary)",
+                          }}
+                        >
+                          {entry.title}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                        style={{ background: "#F3EEFF", color: "#5B21B6" }}
+                      >
+                        {entry.category}
+                      </span>
+
+                      <span
+                        className="text-[10px] font-semibold px-2 py-0.5 rounded-full hidden sm:inline-flex items-center gap-1"
+                        style={{
+                          background: entry.done
+                            ? "#ECFDF5"
+                            : entry.overdue
+                              ? "#FFF1F2"
+                              : "#F8FAFC",
+                          color: entry.done
+                            ? "#059669"
+                            : entry.overdue
+                              ? "#BE123C"
+                              : "var(--text-secondary)",
+                        }}
+                      >
+                        {entry.done ? (
+                          <CheckCircle2 size={10} />
+                        ) : (
+                          <Clock size={10} />
+                        )}
+                        {entry.done
+                          ? "Completed"
+                          : entry.overdue
+                            ? "Overdue"
+                            : "Scheduled"}
+                      </span>
+
+                      {entry.kind === "task" && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditTask(entry.task)}
+                            title="Edit task"
+                            className="p-1.5 rounded-lg hover:bg-[#EDE9FE]"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            <Pencil size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteTask(entry.task)}
+                            title="Delete task"
+                            className="p-1.5 rounded-lg hover:bg-[#FFF1F2]"
+                            style={{ color: "var(--color-danger)" }}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* 5. Quick Access (bottom of Central Dashboard area — 4 exact shortcuts) */}
+          <section aria-label="Quick Access" className="card p-5 sm:p-6">
+            <div className="mb-4">
+              <h2
+                className="text-base font-bold"
+                style={{ color: "var(--text-primary)" }}
+              >
+                Quick Access
+              </h2>
+              <p
+                className="text-xs mt-0.5"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                Jump directly into your core NOVA workspace tools
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <Link
+                href="/dashboard/chat"
+                className="panel-secondary card-hover p-4 flex flex-col gap-2.5"
+              >
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center"
+                  style={{ background: "#FFFFFF", color: "#7C3AED" }}
+                >
+                  <Sparkles size={17} />
+                </div>
+                <div
+                  className="text-xs font-bold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  AI Assistant
+                </div>
+              </Link>
+
+              <Link
+                href="/dashboard/sandbox"
+                className="panel-secondary card-hover p-4 flex flex-col gap-2.5"
+              >
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center"
+                  style={{ background: "#FFFFFF", color: "#7C3AED" }}
+                >
+                  <FlaskConical size={17} />
+                </div>
+                <div
+                  className="text-xs font-bold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  Sandbox
+                </div>
+              </Link>
+
+              <Link
+                href="/dashboard/automations?new=1"
+                className="panel-secondary card-hover p-4 flex flex-col gap-2.5"
+              >
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center"
+                  style={{ background: "#FFFFFF", color: "#7C3AED" }}
+                >
+                  <Workflow size={17} />
+                </div>
+                <div
+                  className="text-xs font-bold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  Create Automation
+                </div>
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="panel-secondary card-hover p-4 text-left flex flex-col gap-2.5 cursor-pointer"
+              >
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center"
+                  style={{ background: "#FFFFFF", color: "#7C3AED" }}
+                >
+                  <Upload size={17} />
+                </div>
+                <div
+                  className="text-xs font-bold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  Upload Files
+                </div>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        {/* ══ RIGHT COLUMN (lg:col-span-4): Live Intelligence Feed + Quick Commands ══ */}
+        <aside
+          aria-label="Workspace Intelligence and Commands"
+          className="lg:col-span-4 flex flex-col gap-6 min-w-0"
+        >
+          {/* 1. Live Intelligence Feed */}
+          <section
+            aria-label="Live Intelligence Feed"
+            className="card p-5 flex flex-col gap-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Activity size={16} style={{ color: "#7C3AED" }} />
+                <h2
+                  className="text-base font-bold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  Live Intelligence Feed
+                </h2>
+              </div>
+
+              <span
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
+                style={{
+                  background: "#ECFDF5",
+                  color: "#059669",
+                  border: "1px solid rgba(5, 150, 105, 0.22)",
+                }}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full animate-pulse"
+                  style={{ background: "#059669" }}
+                />
+                Live
+              </span>
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              {feedItems.map((item) => (
+                <Link
+                  key={item.id}
+                  href={item.href}
+                  className="panel-secondary card-hover p-3.5 flex flex-col gap-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                      style={{
+                        background: item.badgeBg,
+                        color: item.badgeColor,
+                      }}
+                    >
+                      {item.badge}
+                    </span>
+                    <span
+                      className="text-[10px]"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      {item.time}
+                    </span>
+                  </div>
+                  <div
+                    className="text-xs font-semibold truncate"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    {item.title}
+                  </div>
+                  <div
+                    className="text-[11px] line-clamp-2"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {item.detail}
+                  </div>
+                </Link>
               ))}
             </div>
 
-            {/* Preview Reply Box */}
-            {assistantReply && (
-              <div
-                className="p-4 rounded-xl mb-4 fade-in flex flex-col gap-2.5"
-                style={{
-                  background: "rgba(16, 11, 28, 0.72)",
-                  border: "1px solid rgba(168, 85, 247, 0.28)",
-                }}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "#C4B5FD" }}>
-                    AGEIS Assistant Preview
-                  </span>
-                  <button
-                    onClick={() => router.push("/dashboard/chat")}
-                    className="text-xs font-medium flex items-center gap-1"
-                    style={{ color: "#A855F7" }}
-                  >
-                    Continue in AI Chat
-                    <ArrowUpRight size={13} />
-                  </button>
-                </div>
-                <p className="text-xs leading-relaxed" style={{ color: "var(--text-primary)" }}>
-                  {assistantReply}
-                </p>
-              </div>
-            )}
-          </div>
-
-          {/* Input Bar */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleWidgetSend();
-            }}
-            className="flex items-center gap-2.5 p-2 rounded-2xl"
-            style={{
-              background: "rgba(16, 11, 28, 0.78)",
-              border: "1px solid var(--border-muted)",
-            }}
-          >
-            <input
-              type="text"
-              value={assistantInput}
-              onChange={(e) => setAssistantInput(e.target.value)}
-              placeholder="Ask AGEIS anything — plan your day, break down a goal, draft a brief…"
-              aria-label="Ask AGEIS anything"
-              className="flex-1 bg-transparent px-3 py-2 text-sm outline-none"
-              style={{ color: "var(--text-primary)" }}
-            />
-            <button
-              type="submit"
-              disabled={!assistantInput.trim() || assistantBusy}
-              className="btn btn-primary btn-sm px-4 py-2.5"
-            >
-              {assistantBusy ? (
-                <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              ) : (
-                <>
-                  <Send size={14} />
-                  <span>Send</span>
-                </>
-              )}
-            </button>
-          </form>
-        </section>
-
-        {/* Right Column: Quick Actions + Mission / Daily Timeline */}
-        <div className="lg:col-span-5 flex flex-col gap-5">
-          {/* Quick Actions */}
-          <section className="card p-5">
-            <h2 className="text-sm font-semibold mb-3.5" style={{ color: "var(--text-primary)" }}>
-              Quick Actions
-            </h2>
-            <div className="grid grid-cols-2 gap-2.5">
+            {unreadNotifCount > 0 && (
               <button
-                onClick={() => setTaskModalOpen(true)}
-                className="panel-secondary card-hover p-3.5 text-left flex items-center gap-3"
+                type="button"
+                onClick={markAllNotificationsRead}
+                className="text-xs font-semibold self-end hover:underline cursor-pointer"
+                style={{ color: "#7C3AED" }}
+              >
+                Mark feed alerts read
+              </button>
+            )}
+          </section>
+
+          {/* 2. Quick Commands (directly underneath Live Intelligence Feed) */}
+          <section
+            aria-label="Quick Commands"
+            className="card p-5 flex flex-col gap-4"
+          >
+            <div>
+              <h2
+                className="text-base font-bold"
+                style={{ color: "var(--text-primary)" }}
+              >
+                Quick Commands
+              </h2>
+              <p
+                className="text-xs mt-0.5"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                Instant actions across tasks, calendar, voice, and workflows
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={openAddTask}
+                className="panel-secondary card-hover p-3.5 text-left flex flex-col gap-2.5 cursor-pointer"
               >
                 <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                  style={{ background: "rgba(168, 85, 247, 0.18)", color: "#C4B5FD" }}
+                  className="w-8 h-8 rounded-xl flex items-center justify-center"
+                  style={{ background: "#FFFFFF", color: "#7C3AED" }}
                 >
                   <Plus size={16} />
                 </div>
-                <div>
-                  <div className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
-                    Create Task
-                  </div>
-                  <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                    Add deadline
-                  </div>
+                <div
+                  className="text-xs font-bold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  Start New Task
                 </div>
               </button>
 
               <Link
-                href="/dashboard/chat"
-                className="panel-secondary card-hover p-3.5 text-left flex items-center gap-3"
+                href="/dashboard/planner"
+                className="panel-secondary card-hover p-3.5 flex flex-col gap-2.5"
               >
                 <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                  style={{ background: "rgba(139, 92, 246, 0.2)", color: "#C4B5FD" }}
-                >
-                  <MessageSquare size={16} />
-                </div>
-                <div>
-                  <div className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
-                    Start AI Chat
-                  </div>
-                  <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                    Open assistant
-                  </div>
-                </div>
-              </Link>
-
-              <button
-                onClick={() => setNoteModalOpen(true)}
-                className="panel-secondary card-hover p-3.5 text-left flex items-center gap-3"
-              >
-                <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                  style={{ background: "rgba(196, 181, 253, 0.14)", color: "#C4B5FD" }}
-                >
-                  <NotebookPen size={16} />
-                </div>
-                <div>
-                  <div className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
-                    Add Note
-                  </div>
-                  <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                    Save to memory
-                  </div>
-                </div>
-              </button>
-
-              <Link
-                href="/dashboard/calendar"
-                className="panel-secondary card-hover p-3.5 text-left flex items-center gap-3"
-              >
-                <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                  style={{ background: "rgba(168, 85, 247, 0.16)", color: "#C4B5FD" }}
+                  className="w-8 h-8 rounded-xl flex items-center justify-center"
+                  style={{ background: "#FFFFFF", color: "#7C3AED" }}
                 >
                   <Calendar size={16} />
                 </div>
-                <div>
-                  <div className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
-                    View Calendar
-                  </div>
-                  <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                    Schedule & events
-                  </div>
-                </div>
-              </Link>
-            </div>
-          </section>
-
-          {/* Mission / Daily Timeline */}
-          <section className="card p-5 flex-1">
-            <div className="flex items-center justify-between mb-3.5">
-              <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-                Daily Timeline
-              </h2>
-              <Link
-                href="/dashboard/calendar"
-                className="text-[11px] font-medium flex items-center gap-1"
-                style={{ color: "#C4B5FD" }}
-              >
-                Full schedule
-                <ArrowUpRight size={12} />
-              </Link>
-            </div>
-
-            <div className="flex flex-col gap-3">
-              {timelineItems.map((item, idx) => (
-                <div key={item.id} className="flex items-start gap-3">
-                  <div className="flex flex-col items-center pt-1">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full"
-                      style={{
-                        background: item.done ? "var(--color-success)" : "#A855F7",
-                        boxShadow: "0 0 8px rgba(168, 85, 247, 0.45)",
-                      }}
-                    />
-                    {idx < timelineItems.length - 1 && (
-                      <span
-                        className="w-px h-6 mt-1"
-                        style={{ background: "var(--border-subtle)" }}
-                      />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0 flex items-center justify-between gap-2 pb-1">
-                    <div className="min-w-0">
-                      <p
-                        className={`text-xs font-medium truncate ${item.done ? "line-through opacity-60" : ""}`}
-                        style={{ color: "var(--text-primary)" }}
-                      >
-                        {item.title}
-                      </p>
-                      <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                        {item.time}
-                      </p>
-                    </div>
-                    <span
-                      className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full shrink-0"
-                      style={{
-                        background: "rgba(41, 29, 64, 0.9)",
-                        color: "#C4B5FD",
-                        border: "1px solid var(--border-subtle)",
-                      }}
-                    >
-                      {item.tag}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
-      </div>
-
-      {/* ── Active Agents ───────────────────────────────────── */}
-      <section className="card p-5 sm:p-6">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-              Active Agents
-            </h2>
-            <p className="text-xs mt-0.5" style={{ color: "var(--text-secondary)" }}>
-              Specialized assistants ready across engineering, research, tasks, and system health
-            </p>
-          </div>
-          <Link
-            href="/dashboard/agents"
-            className="btn btn-ghost btn-xs"
-          >
-            Manage Agents
-            <ArrowUpRight size={12} />
-          </Link>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {agents.map((agent) => {
-            const Icon = agentIcon(agent.id);
-            return (
-              <Link
-                key={agent.id}
-                href="/dashboard/agents"
-                className="panel-secondary card-hover p-4 flex flex-col gap-2.5"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="w-8 h-8 rounded-xl flex items-center justify-center"
-                      style={{
-                        background: "rgba(168, 85, 247, 0.16)",
-                        border: "1px solid rgba(196, 181, 253, 0.2)",
-                      }}
-                    >
-                      <Icon size={15} style={{ color: "#C4B5FD" }} />
-                    </div>
-                    <div>
-                      <div className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
-                        {agent.name}
-                      </div>
-                      <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>
-                        {agent.role}
-                      </div>
-                    </div>
-                  </div>
-                  <span
-                    className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full"
-                    style={{
-                      background:
-                        agent.status === "active"
-                          ? "rgba(52, 211, 153, 0.14)"
-                          : agent.status === "ready"
-                          ? "rgba(168, 85, 247, 0.16)"
-                          : "rgba(169, 155, 191, 0.12)",
-                      color:
-                        agent.status === "active"
-                          ? "var(--color-success)"
-                          : agent.status === "ready"
-                          ? "#C4B5FD"
-                          : "var(--text-secondary)",
-                    }}
-                  >
-                    <span
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{
-                        background:
-                          agent.status === "active"
-                            ? "var(--color-success)"
-                            : agent.status === "ready"
-                            ? "#A855F7"
-                            : "var(--text-muted)",
-                      }}
-                    />
-                    {agent.status}
-                  </span>
-                </div>
-                <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                  {agent.description}
-                </p>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* ── Memory Insights + Productivity Overview ─────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Memory Insights */}
-        <section className="lg:col-span-5 card p-5 sm:p-6 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <Brain size={17} style={{ color: "#C4B5FD" }} />
-              <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-                Memory Insights
-              </h2>
-            </div>
-            <Link href="/dashboard/memory" className="text-xs font-medium" style={{ color: "#C4B5FD" }}>
-              Manage →
-            </Link>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="panel-secondary p-3 text-center">
-              <div className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>
-                {memories.length}
-              </div>
-              <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                Saved Memories
-              </div>
-            </div>
-            <div className="panel-secondary p-3 text-center">
-              <div className="text-lg font-bold" style={{ color: "#C4B5FD" }}>
-                {memories.filter((m) => m.category === "goal").length}
-              </div>
-              <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                Active Goals
-              </div>
-            </div>
-            <div className="panel-secondary p-3 text-center">
-              <div className="text-lg font-bold" style={{ color: "#A855F7" }}>
-                {memories.filter((m) => m.category === "note").length}
-              </div>
-              <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                Stored Notes
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
-              Recent Memory Activity
-            </div>
-            {memories.slice(0, 3).map((mem) => (
-              <div
-                key={mem.id}
-                className="panel-secondary p-3 flex items-start justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <StickyNote size={13} style={{ color: "#C4B5FD" }} />
-                    <span className="text-xs font-semibold truncate" style={{ color: "var(--text-primary)" }}>
-                      {mem.title}
-                    </span>
-                  </div>
-                  <p className="text-[11px] mt-1 line-clamp-1" style={{ color: "var(--text-secondary)" }}>
-                    {mem.content}
-                  </p>
-                </div>
-                <span className="text-[10px] shrink-0" style={{ color: "var(--text-muted)" }}>
-                  {mem.updatedAt}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Productivity Overview */}
-        <section className="lg:col-span-7 card p-5 sm:p-6 flex flex-col justify-between gap-5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <TrendingUp size={17} style={{ color: "#C4B5FD" }} />
-              <div>
-                <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-                  Productivity Overview
-                </h2>
-                <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                  Weekly task completion & focus cadence
-                </p>
-              </div>
-            </div>
-            <span
-              className="text-xs font-semibold px-2.5 py-1 rounded-full"
-              style={{
-                background: "rgba(168, 85, 247, 0.16)",
-                color: "#C4B5FD",
-              }}
-            >
-              {metrics.completionPct}% Done
-            </span>
-          </div>
-
-          {/* Weekly Bar Visualization */}
-          <div className="grid grid-cols-7 gap-2.5 items-end h-36 pt-4 px-2">
-            {WEEKLY_ACTIVITY.map((d) => {
-              const pct = Math.round((d.completed / 9) * 100);
-              const plannedPct = Math.round((d.planned / 9) * 100);
-              return (
-                <div key={d.day} className="flex flex-col items-center gap-2 h-full justify-end">
-                  <div className="w-full max-w-[34px] h-24 rounded-xl relative overflow-hidden flex items-end p-0.5"
-                    style={{ background: "rgba(41, 29, 64, 0.7)", border: "1px solid var(--border-subtle)" }}
-                    title={`${d.day}: ${d.completed}/${d.planned} tasks`}
-                  >
-                    <div
-                      className="w-full rounded-lg transition-all"
-                      style={{
-                        height: `${plannedPct}%`,
-                        background: "rgba(196, 181, 253, 0.15)",
-                        position: "relative",
-                      }}
-                    >
-                      <div
-                        className="absolute bottom-0 left-0 right-0 rounded-lg"
-                        style={{
-                          height: `${Math.min(100, Math.round((pct / plannedPct) * 100))}%`,
-                          background: "linear-gradient(180deg, #C4B5FD 0%, #A855F7 55%, #8B5CF6 100%)",
-                        }}
-                      />
-                    </div>
-                  </div>
-                  <span className="text-[11px] font-medium" style={{ color: "var(--text-secondary)" }}>
-                    {d.day}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Progress Indicators */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="panel-secondary p-3.5">
-              <div className="flex items-center justify-between text-xs mb-2">
-                <span style={{ color: "var(--text-secondary)" }}>Task Completion Rate</span>
-                <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
-                  {metrics.completionPct}%
-                </span>
-              </div>
-              <div className="h-2 rounded-full overflow-hidden" style={{ background: "rgba(16, 11, 28, 0.8)" }}>
                 <div
-                  className="h-full rounded-full transition-all"
-                  style={{
-                    width: `${metrics.completionPct}%`,
-                    background: "linear-gradient(90deg, #8B5CF6, #A855F7, #C4B5FD)",
-                  }}
-                />
-              </div>
-            </div>
+                  className="text-xs font-bold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  Open Calendar
+                </div>
+              </Link>
 
-            <div className="panel-secondary p-3.5">
-              <div className="flex items-center justify-between text-xs mb-2">
-                <span style={{ color: "var(--text-secondary)" }}>Agent Readiness</span>
-                <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
-                  {agents.filter((a) => a.status !== "idle").length}/{agents.length} Ready
-                </span>
-              </div>
-              <div className="h-2 rounded-full overflow-hidden" style={{ background: "rgba(16, 11, 28, 0.8)" }}>
+              <Link
+                href="/dashboard/chat?voice=1"
+                className="panel-secondary card-hover p-3.5 flex flex-col gap-2.5"
+              >
                 <div
-                  className="h-full rounded-full transition-all"
-                  style={{
-                    width: `${Math.round(
-                      (agents.filter((a) => a.status !== "idle").length / agents.length) * 100
-                    )}%`,
-                    background: "linear-gradient(90deg, #A855F7, #C4B5FD)",
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
+                  className="w-8 h-8 rounded-xl flex items-center justify-center"
+                  style={{ background: "#FFFFFF", color: "#7C3AED" }}
+                >
+                  <Mic size={16} />
+                </div>
+                <div
+                  className="text-xs font-bold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  Start Voice Chat
+                </div>
+              </Link>
 
-      {/* ── LLM Provider Status ─────────────────────────────── */}
-      <section className="card p-5 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-          <div className="flex items-center gap-2.5">
-            <Shield size={17} style={{ color: "#C4B5FD" }} />
-            <div>
-              <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-                LLM Provider Status
-              </h2>
-              <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                Transparent view separating demonstration presets from actual backend API connectivity
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 text-[11px]" style={{ color: "var(--text-secondary)" }}>
-            <BookOpen size={13} style={{ color: "#C4B5FD" }} />
-            <span>
-              Backend API:{" "}
-              <strong style={{ color: "var(--text-primary)" }}>
-                {backendState === "connected" ? "Reachable" : "Offline (Demo Mode)"}
-              </strong>
-            </span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {providers.map((p) => {
-            const isSelected = selectedProvider === p.id;
-            const isDemoOnly = p.connectivity === "demo";
-            return (
               <button
-                key={p.id}
-                onClick={() => {
-                  setSelectedProvider(p.id);
-                  toast({
-                    title: `${p.name} selected`,
-                    description:
-                      isDemoOnly
-                        ? `${p.name} is a demonstration preset in the UI; backend uses configured LLM_PROVIDER.`
-                        : `Preferred workspace display set to ${p.name} (${p.model}).`,
-                    variant: "info",
-                  });
-                }}
-                className="panel-secondary card-hover p-3.5 text-left flex flex-col justify-between gap-2.5"
-                style={{
-                  borderColor: isSelected ? "rgba(168, 85, 247, 0.55)" : undefined,
-                  background: isSelected ? "rgba(168, 85, 247, 0.14)" : undefined,
-                }}
+                type="button"
+                onClick={() => setWorkflowModalOpen(true)}
+                className="panel-secondary card-hover p-3.5 text-left flex flex-col gap-2.5 cursor-pointer"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold" style={{ color: "var(--text-primary)" }}>
-                    {p.name}
-                  </span>
-                  <span
-                    className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                    style={{
-                      background: isDemoOnly
-                        ? "rgba(251, 191, 36, 0.12)"
-                        : backendState === "connected"
-                        ? "rgba(52, 211, 153, 0.14)"
-                        : "rgba(168, 85, 247, 0.14)",
-                      color: isDemoOnly
-                        ? "var(--color-warning)"
-                        : backendState === "connected"
-                        ? "var(--color-success)"
-                        : "#C4B5FD",
-                    }}
-                  >
-                    {isDemoOnly
-                      ? "Demo"
-                      : p.connectivity === "local"
-                      ? "Local"
-                      : backendState === "connected"
-                      ? "Backend Ready"
-                      : "Configured"}
-                  </span>
+                <div
+                  className="w-8 h-8 rounded-xl flex items-center justify-center"
+                  style={{ background: "#FFFFFF", color: "#7C3AED" }}
+                >
+                  <Play size={15} />
                 </div>
-                <div>
-                  <div className="text-[11px] font-mono" style={{ color: "#C4B5FD" }}>
-                    {p.model}
-                  </div>
-                  <p className="text-[11px] mt-1 leading-snug" style={{ color: "var(--text-secondary)" }}>
-                    {p.statusLabel}
-                  </p>
+                <div
+                  className="text-xs font-bold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  Run Workflow
                 </div>
               </button>
-            );
-          })}
-        </div>
-      </section>
+            </div>
+          </section>
+        </aside>
+      </div>
 
-      {/* ── Quick Create Task Modal ─────────────────────────── */}
+      {/* ── Working Add / Edit Task Modal (Mission Timeline & Tasks DB) ── */}
       {taskModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="card max-w-md w-full p-6 fade-in">
             <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <Bot size={17} style={{ color: "#C4B5FD" }} />
-                <h3 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
-                  Create New Task
-                </h3>
-              </div>
+              <h3
+                className="text-base font-bold"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {editingTask ? "Edit Task" : "Add New Task"}
+              </h3>
               <button
+                type="button"
                 onClick={() => setTaskModalOpen(false)}
                 aria-label="Close modal"
                 style={{ color: "var(--text-muted)" }}
@@ -1059,47 +1300,116 @@ export default function DashboardPage() {
                 <X size={17} />
               </button>
             </div>
-            <form onSubmit={handleCreateQuickTask} className="flex flex-col gap-4">
+
+            <form onSubmit={handleSaveTask} className="flex flex-col gap-3.5">
               <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--text-secondary)" }}>
-                  Title
+                <label
+                  className="block text-xs font-semibold mb-1"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Task Title
                 </label>
                 <input
                   type="text"
                   required
-                  value={taskTitle}
-                  onChange={(e) => setTaskTitle(e.target.value)}
-                  placeholder="e.g. Finalize Q4 architecture roadmap"
+                  value={formTitle}
+                  onChange={(e) => setFormTitle(e.target.value)}
+                  placeholder="e.g. Review sprint deliverables"
                   className="input"
                 />
               </div>
+
               <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--text-secondary)" }}>
-                  Notes (optional)
+                <label
+                  className="block text-xs font-semibold mb-1"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Description
                 </label>
                 <textarea
                   rows={2}
-                  value={taskDesc}
-                  onChange={(e) => setTaskDesc(e.target.value)}
-                  placeholder="Context or deliverable details..."
+                  value={formDesc}
+                  onChange={(e) => setFormDesc(e.target.value)}
+                  placeholder="Optional details or acceptance notes"
                   className="input resize-none"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--text-secondary)" }}>
-                  Priority
-                </label>
-                <select
-                  value={taskPriority}
-                  onChange={(e) => setTaskPriority(e.target.value as TaskPriority)}
-                  className="input"
-                >
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                  <option value="urgent">Urgent</option>
-                </select>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label
+                    className="block text-xs font-semibold mb-1"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Deadline
+                  </label>
+                  <input
+                    type="date"
+                    value={formDeadlineDate}
+                    onChange={(e) => setFormDeadlineDate(e.target.value)}
+                    className="input text-xs"
+                  />
+                </div>
+                <div>
+                  <label
+                    className="block text-xs font-semibold mb-1"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Time
+                  </label>
+                  <input
+                    type="time"
+                    value={formDeadlineTime}
+                    onChange={(e) => setFormDeadlineTime(e.target.value)}
+                    className="input text-xs"
+                  />
+                </div>
               </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label
+                    className="block text-xs font-semibold mb-1"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Priority
+                  </label>
+                  <select
+                    value={formPriority}
+                    onChange={(e) =>
+                      setFormPriority(e.target.value as TaskPriority)
+                    }
+                    className="input text-xs"
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="urgent">Urgent</option>
+                  </select>
+                </div>
+                <div>
+                  <label
+                    className="block text-xs font-semibold mb-1"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Category
+                  </label>
+                  <select
+                    value={formCategory}
+                    onChange={(e) =>
+                      setFormCategory(e.target.value as TaskCategory)
+                    }
+                    className="input text-xs"
+                  >
+                    {TASK_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -1110,10 +1420,14 @@ export default function DashboardPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={taskSubmitting || !taskTitle.trim()}
+                  disabled={savingTask}
                   className="btn btn-primary btn-sm"
                 >
-                  {taskSubmitting ? "Creating…" : "Create Task"}
+                  {savingTask
+                    ? "Saving…"
+                    : editingTask
+                      ? "Save Changes"
+                      : "Create Task"}
                 </button>
               </div>
             </form>
@@ -1121,79 +1435,80 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* ── Quick Add Note Modal ────────────────────────────── */}
-      {noteModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+      {/* ── Quick Workflow Runner Modal (Quick Commands -> Run Workflow) ── */}
+      {workflowModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="card max-w-md w-full p-6 fade-in">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
-                <NotebookPen size={17} style={{ color: "#C4B5FD" }} />
-                <h3 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
-                  Save Note to Memory
+                <Workflow size={17} style={{ color: "#7C3AED" }} />
+                <h3
+                  className="text-base font-bold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  Run Workflow
                 </h3>
               </div>
               <button
-                onClick={() => setNoteModalOpen(false)}
-                aria-label="Close modal"
+                type="button"
+                onClick={() => setWorkflowModalOpen(false)}
+                aria-label="Close workflow runner"
                 style={{ color: "var(--text-muted)" }}
               >
                 <X size={17} />
               </button>
             </div>
-            <form onSubmit={handleSaveNote} className="flex flex-col gap-4">
-              <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--text-secondary)" }}>
-                  Title
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={noteTitle}
-                  onChange={(e) => setNoteTitle(e.target.value)}
-                  placeholder="e.g. Sprint planning takeaway"
-                  className="input"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--text-secondary)" }}>
-                  Category
-                </label>
-                <select
-                  value={noteCategory}
-                  onChange={(e) => setNoteCategory(e.target.value as "note" | "goal" | "preference")}
-                  className="input"
+
+            <div className="flex flex-col gap-2.5 max-h-72 overflow-y-auto">
+              {automations.map((wf) => (
+                <div
+                  key={wf.id}
+                  className="panel-secondary p-3.5 flex items-center justify-between gap-3"
                 >
-                  <option value="note">Note</option>
-                  <option value="goal">Goal</option>
-                  <option value="preference">Preference</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--text-secondary)" }}>
-                  Content
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  value={noteBody}
-                  onChange={(e) => setNoteBody(e.target.value)}
-                  placeholder="Write what AGEIS should remember..."
-                  className="input resize-none"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setNoteModalOpen(false)}
-                  className="btn btn-ghost btn-sm"
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary btn-sm">
-                  Save to Memory
-                </button>
-              </div>
-            </form>
+                  <div className="min-w-0">
+                    <div
+                      className="text-xs font-bold truncate"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      {wf.name}
+                    </div>
+                    <div
+                      className="text-[11px] truncate"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {wf.trigger} · Last: {wf.lastRunAt}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={runningWorkflowId === wf.id}
+                    onClick={() => void handleRunWorkflow(wf.id, wf.name)}
+                    className="btn btn-primary btn-xs shrink-0"
+                  >
+                    <Play size={11} />
+                    {runningWorkflowId === wf.id ? "Running…" : "Run"}
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between pt-4 mt-4 border-t border-[rgba(124,58,237,0.12)]">
+              <Link
+                href="/dashboard/automations"
+                onClick={() => setWorkflowModalOpen(false)}
+                className="text-xs font-semibold hover:underline"
+                style={{ color: "#7C3AED" }}
+              >
+                Manage All Automations
+              </Link>
+              <button
+                type="button"
+                onClick={() => setWorkflowModalOpen(false)}
+                className="btn btn-ghost btn-sm"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

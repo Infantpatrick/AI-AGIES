@@ -47,7 +47,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       variant?: ToastVariant;
     }) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, title, description, variant }]);
+      setToasts((prev) => [
+        ...prev.slice(-3),
+        { id, title, description, variant },
+      ]);
       setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
       }, 4200);
@@ -58,13 +61,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const iconFor = (variant: ToastVariant) => {
     switch (variant) {
       case "success":
-        return <CheckCircle2 size={16} style={{ color: "var(--color-success)" }} />;
+        return (
+          <CheckCircle2 size={16} style={{ color: "var(--color-success)" }} />
+        );
       case "warning":
-        return <AlertTriangle size={16} style={{ color: "var(--color-warning)" }} />;
+        return (
+          <AlertTriangle size={16} style={{ color: "var(--color-warning)" }} />
+        );
       case "error":
         return <XCircle size={16} style={{ color: "var(--color-danger)" }} />;
       default:
-        return <Info size={16} style={{ color: "var(--brand-400)" }} />;
+        return <Info size={16} style={{ color: "var(--brand-primary)" }} />;
     }
   };
 
@@ -80,25 +87,31 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={item.id}
             className="pointer-events-auto card p-3.5 flex items-start gap-3 fade-in"
             style={{
-              background: "rgba(33, 23, 53, 0.96)",
+              background: "#FFFFFF",
               borderColor:
                 item.variant === "error"
-                  ? "rgba(251, 113, 133, 0.35)"
+                  ? "#FECDD3"
                   : item.variant === "success"
-                  ? "rgba(52, 211, 153, 0.32)"
-                  : item.variant === "warning"
-                  ? "rgba(251, 191, 36, 0.32)"
-                  : "rgba(168, 85, 247, 0.35)",
-              boxShadow: "0 12px 32px rgba(8, 4, 18, 0.55)",
+                    ? "#A7F3D0"
+                    : item.variant === "warning"
+                      ? "#FDE68A"
+                      : "rgba(124, 58, 237, 0.28)",
+              boxShadow: "0 12px 30px rgba(91, 33, 182, 0.14)",
             }}
           >
             <div className="mt-0.5 shrink-0">{iconFor(item.variant)}</div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
+              <p
+                className="text-xs font-semibold"
+                style={{ color: "var(--text-primary)" }}
+              >
                 {item.title}
               </p>
               {item.description && (
-                <p className="text-[11px] mt-0.5 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                <p
+                  className="text-[11px] mt-0.5 leading-relaxed"
+                  style={{ color: "var(--text-secondary)" }}
+                >
                   {item.description}
                 </p>
               )}
@@ -106,7 +119,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <button
               onClick={() => dismiss(item.id)}
               aria-label="Dismiss notification"
-              className="p-1 rounded-md transition-colors"
+              className="p-1 rounded-md transition-colors hover:bg-[#F3EEFF]"
               style={{ color: "var(--text-muted)" }}
             >
               <X size={13} />

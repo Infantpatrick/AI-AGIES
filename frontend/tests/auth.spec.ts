@@ -33,7 +33,7 @@ test.describe("Authentication E2E Flow", () => {
 
     // 3. Should land on dashboard
     await expect(page).toHaveURL("/dashboard", { timeout: 10000 });
-    await expect(page.locator("h1")).toContainText("Welcome to AGEIS");
+    await expect(page.locator("h1")).toContainText(/Good (Morning|Afternoon|Evening|Day)/);
     await expect(page.locator("text=" + uniqueEmail)).toBeVisible();
 
     // 4. Reload page — verifies persistent HttpOnly cookie & AuthProvider init

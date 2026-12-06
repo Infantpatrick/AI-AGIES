@@ -27,20 +27,23 @@ export default function ProtectedRoute({
     return (
       <div
         className="min-h-screen flex-1 flex items-center justify-center"
-        style={{ background: "var(--bg-base)" }}
+        style={{ background: "#F7F4FF" }}
       >
         <div className="flex flex-col items-center gap-3.5">
           <div
             className="w-11 h-11 rounded-2xl flex items-center justify-center glow animate-pulse"
             style={{
-              background: "linear-gradient(135deg, rgba(168,85,247,0.28), rgba(139,92,246,0.16))",
-              border: "1px solid rgba(196,181,253,0.28)",
+              background: "linear-gradient(135deg, #7C3AED 0%, #8B5CF6 100%)",
+              color: "#FFFFFF",
             }}
           >
-            <Sparkles size={18} style={{ color: "#C4B5FD" }} />
+            <Sparkles size={18} />
           </div>
-          <p className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
-            Loading AGEIS workspace…
+          <p
+            className="text-xs font-medium"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            Loading NOVA workspace…
           </p>
         </div>
       </div>

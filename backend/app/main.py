@@ -74,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     from app.api.auth import router as auth_router
+    from app.api.chat import api_router as chat_api_router
     from app.api.chat import router as chat_router
     from app.api.tasks import router as tasks_router
 
@@ -81,5 +82,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(tasks_router)
     app.include_router(chat_router)
+    app.include_router(chat_api_router)
 
     return app

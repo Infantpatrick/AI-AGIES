@@ -13,67 +13,66 @@ import {
   checkReadiness,
   getTasks,
   listConversations,
+  replanOverdue,
   type ConversationResponse,
   type Task,
 } from "@/lib/api-client";
+import {
+  createLibraryFolder,
+  deleteLibraryFolder,
+  deleteLibraryItem,
+  listLibraryFolders,
+  listLibraryItems,
+  saveLibraryNote,
+  updateLibraryItem,
+  uploadLibraryFile,
+  type LibraryCategory,
+  type LibraryFolder,
+  type LibraryItem,
+} from "@/lib/library-db";
 
 export type BackendState = "checking" | "connected" | "offline";
 
-export interface WorkspaceMemory {
+export interface MemoryItem {
   id: string;
   title: string;
   content: string;
-  category: "preference" | "goal" | "note" | "context";
+  category: "preference" | "goal" | "context" | "fact";
   pinned: boolean;
+  activeInContext: boolean;
   updatedAt: string;
 }
 
-export interface WorkspaceEvent {
+export interface PlannerEvent {
   id: string;
   title: string;
   date: string; // YYYY-MM-DD
-  time: string; // HH:mm
-  category: "focus" | "meeting" | "deadline" | "review";
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  kind: "study" | "assignment" | "exam" | "project" | "reminder";
   notes?: string;
 }
 
-export interface WorkspaceDoc {
+export interface AutomationExecution {
   id: string;
-  title: string;
-  folder: string;
-  type: "markdown" | "spec" | "research" | "notes";
-  content: string;
-  tags: string[];
-  updatedAt: string;
+  automationId: string;
+  automationName: string;
+  status: "success" | "failed";
+  ranAt: string;
+  summary: string;
+  errorDetail?: string;
 }
 
-export interface WorkspaceAgent {
-  id: string;
-  name: string;
-  role: string;
-  description: string;
-  status: "active" | "ready" | "idle";
-  capabilities: string[];
-  runsToday: number;
-}
-
-export interface WorkspaceTool {
-  id: string;
-  name: string;
-  category: "Productivity" | "Developer" | "Knowledge" | "Automation";
-  description: string;
-  enabled: boolean;
-  mode: "Built-in" | "Demonstration";
-}
-
-export interface WorkspaceWorkflow {
+export interface AutomationWorkflow {
   id: string;
   name: string;
   trigger: string;
+  actionType: "replan_overdue" | "daily_brief" | "study_reminder" | "custom";
   description: string;
   steps: string[];
-  enabled: boolean;
-  lastRun: string;
+  active: boolean;
+  lastStatus: "success" | "failed" | "never";
+  lastRunAt: string;
 }
 
 export interface WorkspaceNotification {
@@ -85,11 +84,27 @@ export interface WorkspaceNotification {
   href?: string;
 }
 
+export interface UserProfilePrefs {
+  displayName: string;
+  roleTitle: string;
+  timezone: string;
+  accentDensity: "comfortable" | "compact";
+  useMemoryInChat: boolean;
+  allowLibraryAiContext: boolean;
+}
+
+export type TaskCategory =
+  "Work" | "Study" | "Personal" | "Meeting" | "Project" | "General";
+
+export type NovaAgentId = "coding" | "research" | "memory" | "browser";
+
+export type NovaAgentStatus = "active" | "standby";
+
 export interface LlmProviderInfo {
   id: "openai" | "gemini" | "claude" | "groq" | "ollama";
   name: string;
   model: string;
-  connectivity: "demo" | "local" | "backend";
+  connectivity: "backend" | "local" | "demo";
   statusLabel: string;
   description: string;
 }
@@ -100,39 +115,70 @@ interface WorkspaceContextValue {
   refreshHealth: () => Promise<void>;
 
   tasks: Task[];
-  tasksSource: "backend" | "demo";
+  tasksLoading: boolean;
+  tasksError: string | null;
   refreshTasks: () => Promise<void>;
 
   conversations: ConversationResponse[];
   refreshConversations: () => Promise<void>;
 
-  memories: WorkspaceMemory[];
-  addMemory: (m: Omit<WorkspaceMemory, "id" | "updatedAt">) => void;
-  updateMemory: (id: string, patch: Partial<WorkspaceMemory>) => void;
+  libraryItems: LibraryItem[];
+  libraryFolders: LibraryFolder[];
+  libraryLoading: boolean;
+  refreshLibrary: () => Promise<void>;
+  uploadFilesToLibrary: (
+    files: File[],
+    category?: LibraryCategory,
+    folderId?: string | null
+  ) => Promise<LibraryItem[]>;
+  saveNoteToLibrary: (input: {
+    id?: string;
+    title: string;
+    contentText: string;
+    category: LibraryCategory;
+    folderId?: string | null;
+    tags?: string[];
+  }) => Promise<LibraryItem>;
+  renameOrMoveLibraryItem: (
+    id: string,
+    patch: Partial<
+      Pick<
+        LibraryItem,
+        "title" | "fileName" | "category" | "folderId" | "tags" | "contentText"
+      >
+    >
+  ) => Promise<void>;
+  removeLibraryItem: (id: string) => Promise<void>;
+  addLibraryFolder: (input: {
+    name: string;
+    category: LibraryCategory;
+    parentId?: string | null;
+  }) => Promise<LibraryFolder>;
+  removeLibraryFolder: (id: string) => Promise<void>;
+
+  memories: MemoryItem[];
+  addMemory: (m: Omit<MemoryItem, "id" | "updatedAt">) => void;
+  updateMemory: (id: string, patch: Partial<MemoryItem>) => void;
   deleteMemory: (id: string) => void;
 
-  events: WorkspaceEvent[];
-  addEvent: (e: Omit<WorkspaceEvent, "id">) => void;
-  deleteEvent: (id: string) => void;
+  plannerEvents: PlannerEvent[];
+  addPlannerEvent: (e: Omit<PlannerEvent, "id">) => void;
+  deletePlannerEvent: (id: string) => void;
 
-  docs: WorkspaceDoc[];
-  addDoc: (d: Omit<WorkspaceDoc, "id" | "updatedAt">) => void;
-  deleteDoc: (id: string) => void;
-
-  agents: WorkspaceAgent[];
-  toggleAgentStatus: (id: string) => void;
-
-  tools: WorkspaceTool[];
-  toggleTool: (id: string) => void;
-
-  workflows: WorkspaceWorkflow[];
-  addWorkflow: (w: Omit<WorkspaceWorkflow, "id" | "lastRun">) => void;
-  toggleWorkflow: (id: string) => void;
-  runWorkflowDemo: (id: string) => void;
+  automations: AutomationWorkflow[];
+  executions: AutomationExecution[];
+  addAutomation: (
+    a: Omit<AutomationWorkflow, "id" | "lastStatus" | "lastRunAt">
+  ) => void;
+  toggleAutomation: (id: string) => void;
+  runAutomation: (id: string) => Promise<AutomationExecution>;
 
   notifications: WorkspaceNotification[];
   markAllNotificationsRead: () => void;
   clearNotifications: () => void;
+
+  profilePrefs: UserProfilePrefs;
+  updateProfilePrefs: (patch: Partial<UserProfilePrefs>) => void;
 
   providers: LlmProviderInfo[];
   selectedProvider: string;
@@ -140,9 +186,49 @@ interface WorkspaceContextValue {
 
   pendingChatPrompt: string | null;
   setPendingChatPrompt: (prompt: string | null) => void;
+
+  taskCategories: Record<string, TaskCategory>;
+  setTaskCategory: (taskId: string, category: TaskCategory) => void;
+  getTaskCategory: (task: Task) => TaskCategory;
+
+  agentStatuses: Record<NovaAgentId, NovaAgentStatus>;
+  toggleAgentStatus: (id: NovaAgentId) => void;
 }
 
-const STORAGE_KEY = "ageis_workspace_v2";
+const STORAGE_KEY = "nova_workspace_state_v1";
+
+const DEFAULT_AGENT_STATUSES: Record<NovaAgentId, NovaAgentStatus> = {
+  coding: "active",
+  research: "active",
+  memory: "active",
+  browser: "standby",
+};
+
+export function inferTaskCategory(
+  task: Pick<Task, "title" | "description">
+): TaskCategory {
+  const text = `${task.title} ${task.description ?? ""}`.toLowerCase();
+  if (/(meet|call|sync|standup|interview|zoom)/.test(text)) return "Meeting";
+  if (
+    /(exam|study|read|syllabus|lecture|course|quiz|homework|assignment|lab)/.test(
+      text
+    )
+  ) {
+    return "Study";
+  }
+  if (
+    /(project|build|deploy|release|feature|design|sprint|code|api)/.test(text)
+  ) {
+    return "Project";
+  }
+  if (/(review|report|client|email|work|office|draft|submit)/.test(text)) {
+    return "Work";
+  }
+  if (/(home|grocer|gym|health|doctor|family|personal|buy)/.test(text)) {
+    return "Personal";
+  }
+  return "General";
+}
 
 function todayISO(offsetDays = 0): string {
   const d = new Date();
@@ -150,304 +236,166 @@ function todayISO(offsetDays = 0): string {
   return d.toISOString().slice(0, 10);
 }
 
-const DEFAULT_AGENTS: WorkspaceAgent[] = [
-  {
-    id: "coding",
-    name: "Coding Agent",
-    role: "Engineering & Architecture",
-    description: "Refactors components, reviews pull requests, and drafts typed API integrations.",
-    status: "active",
-    capabilities: ["TypeScript & React", "FastAPI Review", "Test Authoring"],
-    runsToday: 4,
-  },
-  {
-    id: "research",
-    name: "Research Agent",
-    role: "Synthesis & Briefings",
-    description: "Distills technical specifications, papers, and notes into executive summaries.",
-    status: "ready",
-    capabilities: ["Deep Summaries", "Source Comparison", "Literature Briefs"],
-    runsToday: 2,
-  },
-  {
-    id: "memory",
-    name: "Memory Agent",
-    role: "Context & Recall",
-    description: "Organizes user-approved preferences, long-term goals, and workspace facts.",
-    status: "active",
-    capabilities: ["Preference Recall", "Goal Tracking", "Note Indexing"],
-    runsToday: 6,
-  },
-  {
-    id: "task",
-    name: "Task Agent",
-    role: "Planning & Prioritization",
-    description: "Parses natural language into structured tasks, estimates, and goal roadmaps.",
-    status: "active",
-    capabilities: ["NL Quick-Add", "Goal Decomposition", "Deadline Replanning"],
-    runsToday: 5,
-  },
-  {
-    id: "browser",
-    name: "Browser Agent",
-    role: "Web Workflows",
-    description: "Automates multi-step web checks, UI verification, and structured capture.",
-    status: "idle",
-    capabilities: ["UI Inspection", "Form Automation", "Link Triage"],
-    runsToday: 1,
-  },
-  {
-    id: "system",
-    name: "System Agent",
-    role: "Health & Telemetry",
-    description: "Monitors backend API readiness, local model endpoints, and session security.",
-    status: "ready",
-    capabilities: ["Health Probes", "Session Audit", "Provider Diagnostics"],
-    runsToday: 3,
-  },
-];
-
-const DEFAULT_MEMORIES: WorkspaceMemory[] = [
+const DEFAULT_MEMORIES: MemoryItem[] = [
   {
     id: "mem-1",
-    title: "Deep work mornings",
-    content: "Prefer 9:00–11:30 AM blocked for focused coding and architectural writing with no meetings.",
+    title: "Morning deep study block",
+    content:
+      "Prefer 9:00 AM to 11:30 AM for complex coursework, coding, and writing without interruptions.",
     category: "preference",
     pinned: true,
-    updatedAt: "Today, 08:30",
+    activeInContext: true,
+    updatedAt: "Today",
   },
   {
     id: "mem-2",
-    title: "Q4 Product Milestone",
-    content: "Ship AGEIS purple workspace redesign, verify responsive layouts, and complete RAG Phase 5 spec.",
+    title: "Semester academic & project goal",
+    content:
+      "Complete weekly assignment reviews by Friday 5 PM and summarize syllabus readings in Personal Library.",
     category: "goal",
     pinned: true,
+    activeInContext: true,
     updatedAt: "Yesterday",
   },
   {
     id: "mem-3",
-    title: "Concise executive style",
-    content: "Keep daily briefs structured with action items first, followed by risks and time estimates.",
+    title: "Structured NOVA AI answers",
+    content:
+      "Respond concisely with bulleted action items, clear priority order, and estimated time blocks.",
     category: "context",
     pinned: false,
+    activeInContext: true,
     updatedAt: "2 days ago",
-  },
-  {
-    id: "mem-4",
-    title: "Weekly architecture review note",
-    content: "Evaluate Ollama local embeddings alongside FastAPI async repository pattern before Phase 5.",
-    category: "note",
-    pinned: false,
-    updatedAt: "3 days ago",
   },
 ];
 
-const DEFAULT_EVENTS: WorkspaceEvent[] = [
+const DEFAULT_PLANNER_EVENTS: PlannerEvent[] = [
   {
     id: "evt-1",
-    title: "Deep Focus: System Architecture",
+    title: "Deep Study: Core Concepts & Notes",
     date: todayISO(0),
-    time: "09:30",
-    category: "focus",
-    notes: "Review API schemas and frontend workspace layout.",
+    startTime: "09:30",
+    endTime: "11:00",
+    kind: "study",
+    notes: "Review uploaded syllabus topics in Personal Library.",
   },
   {
     id: "evt-2",
-    title: "Product Sync & Roadmap Review",
-    date: todayISO(0),
-    time: "14:00",
-    category: "meeting",
-    notes: "Align on Q4 priorities and task deadlines.",
+    title: "Assignment Progress Check-in",
+    date: todayISO(1),
+    startTime: "16:00",
+    endTime: "17:00",
+    kind: "assignment",
+    notes: "Verify deliverables and update task checklist.",
   },
   {
     id: "evt-3",
-    title: "Sprint Deliverable Cutoff",
-    date: todayISO(1),
-    time: "17:00",
-    category: "deadline",
-  },
-  {
-    id: "evt-4",
-    title: "Weekly Reflection & Goal Re-plan",
+    title: "Midterm Preparation Block",
     date: todayISO(3),
-    time: "10:00",
-    category: "review",
+    startTime: "14:00",
+    endTime: "16:00",
+    kind: "exam",
   },
 ];
 
-const DEFAULT_DOCS: WorkspaceDoc[] = [
+const DEFAULT_AUTOMATIONS: AutomationWorkflow[] = [
   {
-    id: "doc-1",
-    title: "AGEIS System Architecture Overview",
-    folder: "Engineering",
-    type: "spec",
-    content:
-      "AGEIS combines a FastAPI async backend (JWT HttpOnly auth, SQLAlchemy, SSE streaming chat, natural language task parsing) with a Next.js App Router workspace.",
-    tags: ["architecture", "fastapi", "nextjs"],
-    updatedAt: "Today",
+    id: "auto-overdue",
+    name: "Reschedule Overdue Tasks",
+    trigger: "Manual or Daily · 08:30",
+    actionType: "replan_overdue",
+    description:
+      "Calls the backend /tasks/replan endpoint to reschedule overdue tasks to upcoming open slots.",
+    steps: [
+      "Fetch overdue tasks",
+      "Compute schedule slots",
+      "Update due dates",
+    ],
+    active: true,
+    lastStatus: "never",
+    lastRunAt: "Not run yet",
   },
   {
-    id: "doc-2",
-    title: "Personal Productivity Principles",
-    folder: "Playbooks",
-    type: "notes",
-    content:
-      "1. Capture tasks in natural language immediately.\n2. Break large goals into 30–60 minute executable steps.\n3. Review deadlines every afternoon at 4 PM.",
-    tags: ["workflow", "focus"],
-    updatedAt: "Yesterday",
+    id: "auto-brief",
+    name: "Daily Study & Deadline Summary",
+    trigger: "Daily · 08:00",
+    actionType: "daily_brief",
+    description:
+      "Aggregates today's tasks and upcoming planner deadlines into a quick workspace notification.",
+    steps: [
+      "Scan today's tasks",
+      "Check upcoming exams & assignments",
+      "Post summary alert",
+    ],
+    active: true,
+    lastStatus: "success",
+    lastRunAt: "Today, 08:00",
   },
   {
-    id: "doc-3",
-    title: "RAG Pipeline Preparation Notes",
-    folder: "Research",
-    type: "research",
-    content:
-      "Chunk size target: 512 tokens with 64-token overlap. Metadata filters should preserve document folder, tags, and user isolation.",
-    tags: ["rag", "embeddings", "phase-5"],
-    updatedAt: "Nov 24",
-  },
-];
-
-const DEFAULT_TOOLS: WorkspaceTool[] = [
-  {
-    id: "tool-nl-tasks",
-    name: "Natural Language Task Parser",
-    category: "Productivity",
-    description: "Extracts title, priority, estimate, recurrence, and due time from plain English.",
-    enabled: true,
-    mode: "Built-in",
-  },
-  {
-    id: "tool-goal-planner",
-    name: "Goal-to-Action Decomposer",
-    category: "Productivity",
-    description: "Breaks complex goals into scheduled subtasks with effort estimates.",
-    enabled: true,
-    mode: "Built-in",
-  },
-  {
-    id: "tool-sse-chat",
-    name: "SSE Streaming Engine",
-    category: "Automation",
-    description: "Real-time token streaming for conversational AI responses.",
-    enabled: true,
-    mode: "Built-in",
-  },
-  {
-    id: "tool-kb-search",
-    name: "Knowledge Indexer",
-    category: "Knowledge",
-    description: "Indexes personal workspace briefs and notes for fast retrieval.",
-    enabled: true,
-    mode: "Demonstration",
-  },
-  {
-    id: "tool-code-review",
-    name: "Diff & Code Analyzer",
-    category: "Developer",
-    description: "Summarizes code changes and highlights potential edge cases.",
-    enabled: false,
-    mode: "Demonstration",
-  },
-  {
-    id: "tool-cal-sync",
-    name: "Calendar Timeblocker",
-    category: "Productivity",
-    description: "Suggests deep-work blocks around upcoming deadlines.",
-    enabled: true,
-    mode: "Demonstration",
-  },
-];
-
-const DEFAULT_WORKFLOWS: WorkspaceWorkflow[] = [
-  {
-    id: "wf-morning",
-    name: "Morning Executive Brief",
-    trigger: "Daily · 08:30 AM",
-    description: "Summarizes today's tasks, overdue deadlines, and pinned goals into a brief.",
-    steps: ["Fetch today's tasks", "Check calendar blocks", "Generate focus summary"],
-    enabled: true,
-    lastRun: "Today, 08:30",
-  },
-  {
-    id: "wf-overdue",
-    name: "Smart Deadline Re-planner",
-    trigger: "Manual or Friday 16:00",
-    description: "Reviews overdue tasks and proposes realistic rescheduled slots.",
-    steps: ["Scan overdue items", "Estimate remaining effort", "Propose updated schedule"],
-    enabled: true,
-    lastRun: "Yesterday",
-  },
-  {
-    id: "wf-weekly",
-    name: "Weekly Memory Consolidation",
-    trigger: "Sundays · 18:00",
-    description: "Distills completed goals and notes into clean long-term workspace memories.",
-    steps: ["Collect weekly notes", "Deduplicate insights", "Update Memory store"],
-    enabled: false,
-    lastRun: "Nov 21",
+    id: "auto-study",
+    name: "Evening Goal Review Reminder",
+    trigger: "Weekdays · 19:00",
+    actionType: "study_reminder",
+    description:
+      "Checks pending high-priority items and reminds you to review Memory goals.",
+    steps: [
+      "Inspect high-priority tasks",
+      "Check active goals",
+      "Queue reminder",
+    ],
+    active: false,
+    lastStatus: "never",
+    lastRunAt: "Paused",
   },
 ];
 
 const DEFAULT_NOTIFICATIONS: WorkspaceNotification[] = [
   {
     id: "notif-1",
-    title: "Daily focus brief ready",
-    detail: "Review your priorities and scheduled timeline for today.",
-    time: "12m ago",
+    title: "NOVA AI is ready in the top bar",
+    detail: "Ask NOVA anything from any page using the top navigation input.",
+    time: "Just now",
     read: false,
-    href: "/dashboard",
+    href: "/dashboard/chat",
   },
   {
     id: "notif-2",
-    title: "Goal planner available",
-    detail: "Break down multi-step objectives into scheduled subtasks in Tasks.",
-    time: "1h ago",
-    read: false,
-    href: "/dashboard/tasks",
-  },
-  {
-    id: "notif-3",
-    title: "Workspace privacy check passed",
-    detail: "HttpOnly session cookies and CSRF protection are active.",
+    title: "Personal Library ready for PDF & DOCX",
+    detail:
+      "Upload course syllabus or study documents and summarize with NOVA AI.",
     time: "Today",
-    read: true,
-    href: "/dashboard/settings",
+    read: false,
+    href: "/dashboard/library",
   },
 ];
 
+const DEFAULT_PROFILE_PREFS: UserProfilePrefs = {
+  displayName: "",
+  roleTitle: "Personal Workspace",
+  timezone: "Local Time",
+  accentDensity: "comfortable",
+  useMemoryInChat: true,
+  allowLibraryAiContext: true,
+};
+
 const DEFAULT_PROVIDERS: LlmProviderInfo[] = [
-  {
-    id: "openai",
-    name: "OpenAI",
-    model: "gpt-4o-mini",
-    connectivity: "demo",
-    statusLabel: "Demo / Not Configured",
-    description: "Cloud reasoning & structured outputs (demonstration toggle in frontend).",
-  },
   {
     id: "gemini",
     name: "Gemini",
-    model: "gemini-1.5-flash",
+    model: "gemini-2.5-flash",
     connectivity: "backend",
-    statusLabel: "Backend Supported",
-    description: "Configured via backend GEMINI_API_KEY and LLM_PROVIDER=gemini.",
-  },
-  {
-    id: "claude",
-    name: "Claude",
-    model: "claude-3-5-sonnet",
-    connectivity: "demo",
-    statusLabel: "Demo / Not Configured",
-    description: "Anthropic workspace adapter preview (demonstration status).",
+    statusLabel: "Backend Adapter",
+    description:
+      "Configured on backend via LLM_PROVIDER=gemini and GEMINI_API_KEY.",
   },
   {
     id: "groq",
     name: "Groq",
     model: "llama-3.3-70b-versatile",
     connectivity: "backend",
-    statusLabel: "Backend Supported",
-    description: "Low-latency inference via backend GROQ_API_KEY and LLM_PROVIDER=groq.",
+    statusLabel: "Backend Adapter",
+    description:
+      "Configured on backend via LLM_PROVIDER=groq and GROQ_API_KEY.",
   },
   {
     id: "ollama",
@@ -455,94 +403,25 @@ const DEFAULT_PROVIDERS: LlmProviderInfo[] = [
     model: "llama3.2:latest",
     connectivity: "local",
     statusLabel: "Local Endpoint",
-    description: "Private local inference at localhost:11434 via LLM_PROVIDER=ollama.",
-  },
-];
-
-const DEMO_TASKS: Task[] = [
-  {
-    id: "demo-task-1",
-    user_id: "demo",
-    parent_task_id: null,
-    title: "Finalize Q4 product strategy brief",
-    description: "Align engineering milestones and customer feedback highlights.",
-    status: "in_progress",
-    priority: "urgent",
-    due_at: new Date(Date.now() + 3 * 3600 * 1000).toISOString(),
-    completed_at: null,
-    estimate_minutes: 60,
-    recurrence_rule: null,
-    source: "user",
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-    subtasks: [
-      {
-        id: "demo-sub-1",
-        user_id: "demo",
-        parent_task_id: "demo-task-1",
-        title: "Review metric targets",
-        description: null,
-        status: "done",
-        priority: "medium",
-        due_at: null,
-        completed_at: new Date().toISOString(),
-        estimate_minutes: 15,
-        recurrence_rule: null,
-        source: "user",
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      {
-        id: "demo-sub-2",
-        user_id: "demo",
-        parent_task_id: "demo-task-1",
-        title: "Draft executive summary",
-        description: null,
-        status: "todo",
-        priority: "high",
-        due_at: null,
-        completed_at: null,
-        estimate_minutes: 30,
-        recurrence_rule: null,
-        source: "ai_suggested",
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-    ],
+    description: "Local inference on localhost:11434 via LLM_PROVIDER=ollama.",
   },
   {
-    id: "demo-task-2",
-    user_id: "demo",
-    parent_task_id: null,
-    title: "Prepare Phase 5 knowledge base ingestion plan",
-    description: "Verify chunking parameters and document tagging UX.",
-    status: "todo",
-    priority: "high",
-    due_at: new Date(Date.now() + 26 * 3600 * 1000).toISOString(),
-    completed_at: null,
-    estimate_minutes: 45,
-    recurrence_rule: null,
-    source: "ai_suggested",
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-    subtasks: [],
+    id: "openai",
+    name: "OpenAI",
+    model: "gpt-4o-mini",
+    connectivity: "demo",
+    statusLabel: "Display Preset",
+    description:
+      "Preview preset; backend currently routes via Gemini, Groq, Ollama, or Mock.",
   },
   {
-    id: "demo-task-3",
-    user_id: "demo",
-    parent_task_id: null,
-    title: "Morning inbox & priority triage",
-    description: "Clear urgent messages and lock top 3 priorities.",
-    status: "done",
-    priority: "medium",
-    due_at: new Date().toISOString(),
-    completed_at: new Date().toISOString(),
-    estimate_minutes: 20,
-    recurrence_rule: "FREQ=DAILY",
-    source: "user",
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-    subtasks: [],
+    id: "claude",
+    name: "Claude",
+    model: "claude-3-5-sonnet",
+    connectivity: "demo",
+    statusLabel: "Display Preset",
+    description:
+      "Preview preset; backend currently routes via Gemini, Groq, Ollama, or Mock.",
   },
 ];
 
@@ -550,49 +429,81 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [backendState, setBackendState] = useState<BackendState>("checking");
-  const [backendMessage, setBackendMessage] = useState("Checking AI service...");
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [tasksSource, setTasksSource] = useState<"backend" | "demo">("demo");
-  const [conversations, setConversations] = useState<ConversationResponse[]>([]);
+  const [backendMessage, setBackendMessage] = useState(
+    "Checking NOVA backend…"
+  );
 
-  const [memories, setMemories] = useState<WorkspaceMemory[]>(DEFAULT_MEMORIES);
-  const [events, setEvents] = useState<WorkspaceEvent[]>(DEFAULT_EVENTS);
-  const [docs, setDocs] = useState<WorkspaceDoc[]>(DEFAULT_DOCS);
-  const [agents, setAgents] = useState<WorkspaceAgent[]>(DEFAULT_AGENTS);
-  const [tools, setTools] = useState<WorkspaceTool[]>(DEFAULT_TOOLS);
-  const [workflows, setWorkflows] = useState<WorkspaceWorkflow[]>(DEFAULT_WORKFLOWS);
-  const [notifications, setNotifications] = useState<WorkspaceNotification[]>(DEFAULT_NOTIFICATIONS);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [tasksLoading, setTasksLoading] = useState<boolean>(true);
+  const [tasksError, setTasksError] = useState<string | null>(null);
+
+  const [conversations, setConversations] = useState<ConversationResponse[]>(
+    []
+  );
+
+  const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([]);
+  const [libraryFolders, setLibraryFolders] = useState<LibraryFolder[]>([]);
+  const [libraryLoading, setLibraryLoading] = useState<boolean>(true);
+
+  const [memories, setMemories] = useState<MemoryItem[]>(DEFAULT_MEMORIES);
+  const [plannerEvents, setPlannerEvents] = useState<PlannerEvent[]>(
+    DEFAULT_PLANNER_EVENTS
+  );
+  const [automations, setAutomations] =
+    useState<AutomationWorkflow[]>(DEFAULT_AUTOMATIONS);
+  const [executions, setExecutions] = useState<AutomationExecution[]>([]);
+  const [notifications, setNotifications] = useState<WorkspaceNotification[]>(
+    DEFAULT_NOTIFICATIONS
+  );
+  const [profilePrefs, setProfilePrefs] = useState<UserProfilePrefs>(
+    DEFAULT_PROFILE_PREFS
+  );
   const [selectedProvider, setSelectedProvider] = useState<string>("gemini");
-  const [pendingChatPrompt, setPendingChatPrompt] = useState<string | null>(null);
+  const [pendingChatPrompt, setPendingChatPrompt] = useState<string | null>(
+    null
+  );
+  const [taskCategories, setTaskCategories] = useState<
+    Record<string, TaskCategory>
+  >({});
+  const [agentStatuses, setAgentStatuses] = useState<
+    Record<NovaAgentId, NovaAgentStatus>
+  >(DEFAULT_AGENT_STATUSES);
   const [hydrated, setHydrated] = useState(false);
 
-  // Hydrate client-side workspace store
   useEffect(() => {
     const timer = setTimeout(() => {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<{
-            memories: WorkspaceMemory[];
-            events: WorkspaceEvent[];
-            docs: WorkspaceDoc[];
-            agents: WorkspaceAgent[];
-            tools: WorkspaceTool[];
-            workflows: WorkspaceWorkflow[];
+            memories: MemoryItem[];
+            plannerEvents: PlannerEvent[];
+            automations: AutomationWorkflow[];
+            executions: AutomationExecution[];
             notifications: WorkspaceNotification[];
+            profilePrefs: UserProfilePrefs;
             selectedProvider: string;
+            taskCategories: Record<string, TaskCategory>;
+            agentStatuses: Record<NovaAgentId, NovaAgentStatus>;
           }>;
           if (parsed.memories) setMemories(parsed.memories);
-          if (parsed.events) setEvents(parsed.events);
-          if (parsed.docs) setDocs(parsed.docs);
-          if (parsed.agents) setAgents(parsed.agents);
-          if (parsed.tools) setTools(parsed.tools);
-          if (parsed.workflows) setWorkflows(parsed.workflows);
+          if (parsed.plannerEvents) setPlannerEvents(parsed.plannerEvents);
+          if (parsed.automations) setAutomations(parsed.automations);
+          if (parsed.executions) setExecutions(parsed.executions);
           if (parsed.notifications) setNotifications(parsed.notifications);
-          if (parsed.selectedProvider) setSelectedProvider(parsed.selectedProvider);
+          if (parsed.profilePrefs) setProfilePrefs(parsed.profilePrefs);
+          if (parsed.selectedProvider)
+            setSelectedProvider(parsed.selectedProvider);
+          if (parsed.taskCategories) setTaskCategories(parsed.taskCategories);
+          if (parsed.agentStatuses) {
+            setAgentStatuses({
+              ...DEFAULT_AGENT_STATUSES,
+              ...parsed.agentStatuses,
+            });
+          }
         }
       } catch {
-        // ignore malformed local storage
+        // ignore invalid storage
       } finally {
         setHydrated(true);
       }
@@ -600,7 +511,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, []);
 
-  // Persist workspace store
   useEffect(() => {
     if (!hydrated) return;
     try {
@@ -608,28 +518,30 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         STORAGE_KEY,
         JSON.stringify({
           memories,
-          events,
-          docs,
-          agents,
-          tools,
-          workflows,
+          plannerEvents,
+          automations,
+          executions,
           notifications,
+          profilePrefs,
           selectedProvider,
+          taskCategories,
+          agentStatuses,
         })
       );
     } catch {
-      // ignore quota errors
+      // ignore storage quota errors
     }
   }, [
     hydrated,
     memories,
-    events,
-    docs,
-    agents,
-    tools,
-    workflows,
+    plannerEvents,
+    automations,
+    executions,
     notifications,
+    profilePrefs,
     selectedProvider,
+    taskCategories,
+    agentStatuses,
   ]);
 
   const refreshHealth = useCallback(async () => {
@@ -641,8 +553,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setBackendState("connected");
         setBackendMessage(
           dbOk
-            ? `API ${health.status} · Database ready`
-            : `API ${health.status} · Database ${ready.checks?.database ?? "checking"}`
+            ? `API ${health.status} · Database connected`
+            : `API ${health.status} · DB ${ready.checks?.database ?? "checking"}`
         );
       } catch {
         setBackendState("connected");
@@ -650,18 +562,24 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
     } catch {
       setBackendState("offline");
-      setBackendMessage("Backend disconnected · Demo workspace active");
+      setBackendMessage("Backend API unreachable");
     }
   }, []);
 
   const refreshTasks = useCallback(async () => {
+    setTasksLoading(true);
+    setTasksError(null);
     try {
       const list = await getTasks({ root_only: true });
       setTasks(list);
-      setTasksSource("backend");
-    } catch {
-      setTasks((prev) => (prev.length > 0 ? prev : DEMO_TASKS));
-      setTasksSource("demo");
+    } catch (err) {
+      setTasksError(
+        err instanceof Error
+          ? err.message
+          : "Could not load tasks from backend."
+      );
+    } finally {
+      setTasksLoading(false);
     }
   }, []);
 
@@ -670,7 +588,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const convs = await listConversations();
       setConversations(convs);
     } catch {
-      // keep existing conversations
+      // backend offline or unauthenticated
+    }
+  }, []);
+
+  const refreshLibrary = useCallback(async () => {
+    setLibraryLoading(true);
+    try {
+      const [items, folders] = await Promise.all([
+        listLibraryItems(),
+        listLibraryFolders(),
+      ]);
+      setLibraryItems(items);
+      setLibraryFolders(folders);
+    } catch {
+      // IndexedDB unavailable
+    } finally {
+      setLibraryLoading(false);
     }
   }, []);
 
@@ -679,28 +613,110 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       void refreshHealth();
       void refreshTasks();
       void refreshConversations();
+      void refreshLibrary();
     }, 0);
     const id = setInterval(() => void refreshHealth(), 30000);
     return () => {
       clearTimeout(boot);
       clearInterval(id);
     };
-  }, [refreshHealth, refreshTasks, refreshConversations]);
+  }, [refreshHealth, refreshTasks, refreshConversations, refreshLibrary]);
 
-  const addMemory = useCallback((m: Omit<WorkspaceMemory, "id" | "updatedAt">) => {
+  const uploadFilesToLibrary = useCallback(
+    async (
+      files: File[],
+      category?: LibraryCategory,
+      folderId: string | null = null
+    ) => {
+      const uploaded: LibraryItem[] = [];
+      for (const file of files) {
+        const item = await uploadLibraryFile(file, category, folderId);
+        uploaded.push(item);
+      }
+      await refreshLibrary();
+      return uploaded;
+    },
+    [refreshLibrary]
+  );
+
+  const saveNoteToLibrary = useCallback(
+    async (input: {
+      id?: string;
+      title: string;
+      contentText: string;
+      category: LibraryCategory;
+      folderId?: string | null;
+      tags?: string[];
+    }) => {
+      const saved = await saveLibraryNote(input);
+      await refreshLibrary();
+      return saved;
+    },
+    [refreshLibrary]
+  );
+
+  const renameOrMoveLibraryItem = useCallback(
+    async (
+      id: string,
+      patch: Partial<
+        Pick<
+          LibraryItem,
+          | "title"
+          | "fileName"
+          | "category"
+          | "folderId"
+          | "tags"
+          | "contentText"
+        >
+      >
+    ) => {
+      await updateLibraryItem(id, patch);
+      await refreshLibrary();
+    },
+    [refreshLibrary]
+  );
+
+  const removeLibraryItem = useCallback(
+    async (id: string) => {
+      await deleteLibraryItem(id);
+      await refreshLibrary();
+    },
+    [refreshLibrary]
+  );
+
+  const addLibraryFolder = useCallback(
+    async (input: {
+      name: string;
+      category: LibraryCategory;
+      parentId?: string | null;
+    }) => {
+      const folder = await createLibraryFolder(input);
+      await refreshLibrary();
+      return folder;
+    },
+    [refreshLibrary]
+  );
+
+  const removeLibraryFolder = useCallback(
+    async (id: string) => {
+      await deleteLibraryFolder(id);
+      await refreshLibrary();
+    },
+    [refreshLibrary]
+  );
+
+  const addMemory = useCallback((m: Omit<MemoryItem, "id" | "updatedAt">) => {
     setMemories((prev) => [
-      {
-        ...m,
-        id: `mem-${Date.now()}`,
-        updatedAt: "Just now",
-      },
+      { ...m, id: `mem-${Date.now()}`, updatedAt: "Just now" },
       ...prev,
     ]);
   }, []);
 
-  const updateMemory = useCallback((id: string, patch: Partial<WorkspaceMemory>) => {
+  const updateMemory = useCallback((id: string, patch: Partial<MemoryItem>) => {
     setMemories((prev) =>
-      prev.map((m) => (m.id === id ? { ...m, ...patch, updatedAt: "Just now" } : m))
+      prev.map((m) =>
+        m.id === id ? { ...m, ...patch, updatedAt: "Just now" } : m
+      )
     );
   }, []);
 
@@ -708,64 +724,99 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setMemories((prev) => prev.filter((m) => m.id !== id));
   }, []);
 
-  const addEvent = useCallback((e: Omit<WorkspaceEvent, "id">) => {
-    setEvents((prev) => [...prev, { ...e, id: `evt-${Date.now()}` }]);
+  const addPlannerEvent = useCallback((e: Omit<PlannerEvent, "id">) => {
+    setPlannerEvents((prev) => [...prev, { ...e, id: `evt-${Date.now()}` }]);
   }, []);
 
-  const deleteEvent = useCallback((id: string) => {
-    setEvents((prev) => prev.filter((e) => e.id !== id));
+  const deletePlannerEvent = useCallback((id: string) => {
+    setPlannerEvents((prev) => prev.filter((e) => e.id !== id));
   }, []);
 
-  const addDoc = useCallback((d: Omit<WorkspaceDoc, "id" | "updatedAt">) => {
-    setDocs((prev) => [
-      {
-        ...d,
-        id: `doc-${Date.now()}`,
-        updatedAt: "Just now",
-      },
-      ...prev,
-    ]);
-  }, []);
+  const addAutomation = useCallback(
+    (a: Omit<AutomationWorkflow, "id" | "lastStatus" | "lastRunAt">) => {
+      setAutomations((prev) => [
+        {
+          ...a,
+          id: `auto-${Date.now()}`,
+          lastStatus: "never",
+          lastRunAt: "Not run yet",
+        },
+        ...prev,
+      ]);
+    },
+    []
+  );
 
-  const deleteDoc = useCallback((id: string) => {
-    setDocs((prev) => prev.filter((d) => d.id !== id));
-  }, []);
-
-  const toggleAgentStatus = useCallback((id: string) => {
-    setAgents((prev) =>
-      prev.map((a) => {
-        if (a.id !== id) return a;
-        const nextStatus =
-          a.status === "active" ? "ready" : a.status === "ready" ? "idle" : "active";
-        return { ...a, status: nextStatus };
-      })
+  const toggleAutomation = useCallback((id: string) => {
+    setAutomations((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, active: !a.active } : a))
     );
   }, []);
 
-  const toggleTool = useCallback((id: string) => {
-    setTools((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, enabled: !t.enabled } : t))
-    );
-  }, []);
+  const runAutomation = useCallback(
+    async (id: string): Promise<AutomationExecution> => {
+      const target = automations.find((a) => a.id === id);
+      const ranAt = new Date().toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
 
-  const addWorkflow = useCallback((w: Omit<WorkspaceWorkflow, "id" | "lastRun">) => {
-    setWorkflows((prev) => [
-      { ...w, id: `wf-${Date.now()}`, lastRun: "Never" },
-      ...prev,
-    ]);
-  }, []);
+      let status: "success" | "failed" = "success";
+      let summary = "Workflow executed cleanly.";
+      let errorDetail: string | undefined;
 
-  const toggleWorkflow = useCallback((id: string) => {
-    setWorkflows((prev) =>
-      prev.map((w) => (w.id === id ? { ...w, enabled: !w.enabled } : w))
-    );
-  }, []);
+      if (target?.actionType === "replan_overdue") {
+        try {
+          const res = await replanOverdue();
+          await refreshTasks();
+          summary = `Rescheduled ${res.replanned_count} overdue task(s) via /tasks/replan.`;
+        } catch (err) {
+          status = "failed";
+          errorDetail =
+            err instanceof Error
+              ? err.message
+              : "Failed to reach /tasks/replan.";
+          summary = "Could not complete backend replan.";
+        }
+      } else if (target?.actionType === "daily_brief") {
+        const open = tasks.filter((t) => t.status !== "done").length;
+        const upcoming = plannerEvents.length;
+        summary = `Compiled brief: ${open} open tasks and ${upcoming} planner items.`;
+        setNotifications((prev) => [
+          {
+            id: `notif-${Date.now()}`,
+            title: "Daily Study & Deadline Summary",
+            detail: summary,
+            time: "Just now",
+            read: false,
+            href: "/dashboard/tasks",
+          },
+          ...prev,
+        ]);
+      } else {
+        summary = `Completed ${target?.steps.length ?? 1} workflow step(s).`;
+      }
 
-  const runWorkflowDemo = useCallback((id: string) => {
-    setWorkflows((prev) =>
-      prev.map((w) => (w.id === id ? { ...w, lastRun: "Just now" } : w))
-    );
-  }, []);
+      const execution: AutomationExecution = {
+        id: `exec-${Date.now()}`,
+        automationId: id,
+        automationName: target?.name ?? "Automation",
+        status,
+        ranAt,
+        summary,
+        errorDetail,
+      };
+
+      setExecutions((prev) => [execution, ...prev.slice(0, 24)]);
+      setAutomations((prev) =>
+        prev.map((a) =>
+          a.id === id ? { ...a, lastStatus: status, lastRunAt: ranAt } : a
+        )
+      );
+      return execution;
+    },
+    [automations, plannerEvents.length, refreshTasks, tasks]
+  );
 
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
@@ -775,6 +826,30 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setNotifications([]);
   }, []);
 
+  const updateProfilePrefs = useCallback((patch: Partial<UserProfilePrefs>) => {
+    setProfilePrefs((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const setTaskCategory = useCallback(
+    (taskId: string, category: TaskCategory) => {
+      setTaskCategories((prev) => ({ ...prev, [taskId]: category }));
+    },
+    []
+  );
+
+  const getTaskCategory = useCallback(
+    (task: Task): TaskCategory =>
+      taskCategories[task.id] ?? inferTaskCategory(task),
+    [taskCategories]
+  );
+
+  const toggleAgentStatus = useCallback((id: NovaAgentId) => {
+    setAgentStatuses((prev) => ({
+      ...prev,
+      [id]: prev[id] === "active" ? "standby" : "active",
+    }));
+  }, []);
+
   return (
     <WorkspaceContext.Provider
       value={{
@@ -782,36 +857,48 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         backendMessage,
         refreshHealth,
         tasks,
-        tasksSource,
+        tasksLoading,
+        tasksError,
         refreshTasks,
         conversations,
         refreshConversations,
+        libraryItems,
+        libraryFolders,
+        libraryLoading,
+        refreshLibrary,
+        uploadFilesToLibrary,
+        saveNoteToLibrary,
+        renameOrMoveLibraryItem,
+        removeLibraryItem,
+        addLibraryFolder,
+        removeLibraryFolder,
         memories,
         addMemory,
         updateMemory,
         deleteMemory,
-        events,
-        addEvent,
-        deleteEvent,
-        docs,
-        addDoc,
-        deleteDoc,
-        agents,
-        toggleAgentStatus,
-        tools,
-        toggleTool,
-        workflows,
-        addWorkflow,
-        toggleWorkflow,
-        runWorkflowDemo,
+        plannerEvents,
+        addPlannerEvent,
+        deletePlannerEvent,
+        automations,
+        executions,
+        addAutomation,
+        toggleAutomation,
+        runAutomation,
         notifications,
         markAllNotificationsRead,
         clearNotifications,
+        profilePrefs,
+        updateProfilePrefs,
         providers: DEFAULT_PROVIDERS,
         selectedProvider,
         setSelectedProvider,
         pendingChatPrompt,
         setPendingChatPrompt,
+        taskCategories,
+        setTaskCategory,
+        getTaskCategory,
+        agentStatuses,
+        toggleAgentStatus,
       }}
     >
       {children}
@@ -821,6 +908,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
 export function useWorkspace(): WorkspaceContextValue {
   const ctx = useContext(WorkspaceContext);
-  if (!ctx) throw new Error("useWorkspace must be used within WorkspaceProvider");
+  if (!ctx)
+    throw new Error("useWorkspace must be used within WorkspaceProvider");
   return ctx;
 }

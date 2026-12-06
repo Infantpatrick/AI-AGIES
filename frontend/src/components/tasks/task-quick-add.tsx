@@ -2,7 +2,13 @@
 
 import { useState } from "react";
 import { Sparkles, X } from "lucide-react";
-import { parseQuickAdd, createTask, Task, TaskPriority, QuickAddDraft } from "@/lib/api-client";
+import {
+  parseQuickAdd,
+  createTask,
+  Task,
+  TaskPriority,
+  QuickAddDraft,
+} from "@/lib/api-client";
 
 interface TaskQuickAddProps {
   onTaskCreated: (task: Task) => void;
@@ -24,27 +30,8 @@ export default function TaskQuickAdd({ onTaskCreated }: TaskQuickAddProps) {
     try {
       const parsedDraft = await parseQuickAdd(input);
       setDraft(parsedDraft);
-    } catch {
-      // Provide local smart fallback draft if backend is offline
-      const lower = input.toLowerCase();
-      const priority: TaskPriority = lower.includes("#urgent")
-        ? "urgent"
-        : lower.includes("#high")
-        ? "high"
-        : lower.includes("#low")
-        ? "low"
-        : "medium";
-      const estMatch = input.match(/(\d+)\s*m\b/i);
-      setDraft({
-        title: input.replace(/#(urgent|high|medium|low)/gi, "").trim(),
-        description: null,
-        priority,
-        due_at: lower.includes("tomorrow")
-          ? new Date(Date.now() + 24 * 3600 * 1000).toISOString()
-          : null,
-        estimate_minutes: estMatch ? parseInt(estMatch[1], 10) : null,
-        recurrence_rule: null,
-      });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to parse task");
     } finally {
       setIsParsing(false);
     }
@@ -68,28 +55,8 @@ export default function TaskQuickAdd({ onTaskCreated }: TaskQuickAddProps) {
       onTaskCreated(newTask);
       setDraft(null);
       setInput("");
-    } catch {
-      // Local demo task creation if backend unavailable
-      const demoTask: Task = {
-        id: `local-${Date.now()}`,
-        user_id: "demo",
-        parent_task_id: null,
-        title: draft.title,
-        description: draft.description,
-        status: "todo",
-        priority: draft.priority,
-        due_at: draft.due_at,
-        completed_at: null,
-        estimate_minutes: draft.estimate_minutes,
-        recurrence_rule: draft.recurrence_rule,
-        source: "user",
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        subtasks: [],
-      };
-      onTaskCreated(demoTask);
-      setDraft(null);
-      setInput("");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to create task");
     } finally {
       setIsSubmitting(false);
     }
@@ -97,7 +64,10 @@ export default function TaskQuickAdd({ onTaskCreated }: TaskQuickAddProps) {
 
   return (
     <div className="card p-4 flex flex-col gap-3">
-      <form onSubmit={handleParse} className="flex flex-col sm:flex-row gap-2.5">
+      <form
+        onSubmit={handleParse}
+        className="flex flex-col sm:flex-row gap-2.5"
+      >
         <input
           type="text"
           value={input}
@@ -120,9 +90,9 @@ export default function TaskQuickAdd({ onTaskCreated }: TaskQuickAddProps) {
         <div
           className="text-xs rounded-xl p-3"
           style={{
-            color: "var(--color-danger)",
-            background: "rgba(251, 113, 133, 0.1)",
-            border: "1px solid rgba(251, 113, 133, 0.25)",
+            color: "#BE123C",
+            background: "#FFF1F2",
+            border: "1px solid #FECDD3",
           }}
         >
           {error}
@@ -133,12 +103,15 @@ export default function TaskQuickAdd({ onTaskCreated }: TaskQuickAddProps) {
         <div
           className="mt-1 p-4 rounded-xl flex flex-col gap-3 fade-in"
           style={{
-            background: "rgba(16, 11, 28, 0.72)",
-            border: "1px solid rgba(168, 85, 247, 0.35)",
+            background: "#F7F4FF",
+            border: "1px solid rgba(124, 58, 237, 0.25)",
           }}
         >
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "#C4B5FD" }}>
+            <span
+              className="text-[11px] font-bold uppercase tracking-wider"
+              style={{ color: "#6D28D9" }}
+            >
               AI Draft Preview (Review &amp; Confirm)
             </span>
             <button
@@ -161,13 +134,19 @@ export default function TaskQuickAdd({ onTaskCreated }: TaskQuickAddProps) {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
               <div>
-                <label className="block mb-1" style={{ color: "var(--text-secondary)" }}>
+                <label
+                  className="block mb-1 font-semibold"
+                  style={{ color: "var(--text-secondary)" }}
+                >
                   Priority
                 </label>
                 <select
                   value={draft.priority}
                   onChange={(e) =>
-                    setDraft({ ...draft, priority: e.target.value as TaskPriority })
+                    setDraft({
+                      ...draft,
+                      priority: e.target.value as TaskPriority,
+                    })
                   }
                   className="input py-1.5 text-xs"
                 >
@@ -179,7 +158,10 @@ export default function TaskQuickAdd({ onTaskCreated }: TaskQuickAddProps) {
               </div>
 
               <div>
-                <label className="block mb-1" style={{ color: "var(--text-secondary)" }}>
+                <label
+                  className="block mb-1 font-semibold"
+                  style={{ color: "var(--text-secondary)" }}
+                >
                   Estimate (mins)
                 </label>
                 <input
@@ -188,7 +170,9 @@ export default function TaskQuickAdd({ onTaskCreated }: TaskQuickAddProps) {
                   onChange={(e) =>
                     setDraft({
                       ...draft,
-                      estimate_minutes: e.target.value ? parseInt(e.target.value, 10) : null,
+                      estimate_minutes: e.target.value
+                        ? parseInt(e.target.value, 10)
+                        : null,
                     })
                   }
                   placeholder="Minutes"
@@ -197,14 +181,20 @@ export default function TaskQuickAdd({ onTaskCreated }: TaskQuickAddProps) {
               </div>
 
               <div>
-                <label className="block mb-1" style={{ color: "var(--text-secondary)" }}>
+                <label
+                  className="block mb-1 font-semibold"
+                  style={{ color: "var(--text-secondary)" }}
+                >
                   Recurrence
                 </label>
                 <input
                   type="text"
                   value={draft.recurrence_rule ?? ""}
                   onChange={(e) =>
-                    setDraft({ ...draft, recurrence_rule: e.target.value || null })
+                    setDraft({
+                      ...draft,
+                      recurrence_rule: e.target.value || null,
+                    })
                   }
                   placeholder="e.g. FREQ=DAILY"
                   className="input py-1.5 text-xs"
@@ -213,9 +203,15 @@ export default function TaskQuickAdd({ onTaskCreated }: TaskQuickAddProps) {
             </div>
 
             {draft.due_at && (
-              <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+              <div
+                className="text-xs"
+                style={{ color: "var(--text-secondary)" }}
+              >
                 Due:{" "}
-                <span style={{ color: "var(--text-primary)" }}>
+                <span
+                  className="font-medium"
+                  style={{ color: "var(--text-primary)" }}
+                >
                   {new Date(draft.due_at).toLocaleString()}
                 </span>
               </div>
@@ -223,7 +219,10 @@ export default function TaskQuickAdd({ onTaskCreated }: TaskQuickAddProps) {
           </div>
 
           <div className="flex justify-end gap-2 pt-1">
-            <button onClick={() => setDraft(null)} className="btn btn-ghost btn-xs">
+            <button
+              onClick={() => setDraft(null)}
+              className="btn btn-ghost btn-xs"
+            >
               Discard
             </button>
             <button
