@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
-from app.api.deps import CurrentUser, get_gemini_provider, get_llm_provider
+from app.api.deps import CurrentUser, get_llm_provider
 from app.api.schemas.chat import (
     ChatRequest,
     ChatSyncMetadata,
@@ -26,8 +27,7 @@ from app.models.chat import MessageRole
 from app.rate_limiter import limiter
 from app.repositories.chat import ChatRepository
 from app.services.chat.context_builder import build_context
-from app.services.llm.base import LLMProvider
-from app.services.llm.gemini_provider import GeminiServiceError
+from app.services.llm.base import LLMProvider, LLMServiceError
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 api_router = APIRouter(prefix="/api", tags=["chat"])
@@ -116,7 +116,7 @@ async def stream_chat(
         await session.commit()
         return target_conv_id
 
-    async def event_generator() -> object:  # type: ignore[return]
+    async def event_generator() -> AsyncIterator[dict[str, str]]:
         """Generate SSE events from the LLM stream."""
         full_response: list[str] = []
         start_ms = int(time.monotonic() * 1000)
@@ -139,10 +139,12 @@ async def stream_chat(
 
             yield {
                 "event": "done",
-                "data": json.dumps({
-                    "conversation_id": conv_id,
-                    "latency_ms": elapsed,
-                }),
+                "data": json.dumps(
+                    {
+                        "conversation_id": conv_id,
+                        "latency_ms": elapsed,
+                    }
+                ),
             }
 
         except asyncio.CancelledError:
@@ -154,7 +156,7 @@ async def stream_chat(
                     await session.rollback()
             raise
 
-        except GeminiServiceError as exc:
+        except LLMServiceError as exc:
             await session.rollback()
             yield {
                 "event": "error",
@@ -181,19 +183,19 @@ async def stream_chat(
 @api_router.post(
     "/chat",
     response_model=ChatSyncResponse,
-    summary="Send a message to Gemini and return the generated response",
+    summary="Send a message to the configured LLM and return the generated response",
 )
 @limiter.limit("20/minute")
 async def create_chat_completion(
     request: Request,
     body: ChatRequest,
     current_user: CurrentUser,
-    gemini: LLMProvider = Depends(get_gemini_provider),
+    llm: LLMProvider = Depends(get_llm_provider),
     settings: Settings = Depends(get_settings),
     x_csrf_token: str | None = Header(default=None, alias="x-csrf-token"),
     session: AsyncSession = Depends(get_session),
 ) -> ChatSyncResponse:
-    """Send a user message to Gemini, persist conversation turns, and return response metadata."""
+    """Send a user message to the active LLM, persist conversation turns, and return metadata."""
     _verify_csrf(x_csrf_token)
 
     clean_message = body.message.strip()
@@ -237,21 +239,19 @@ async def create_chat_completion(
 
     start_ms = int(time.monotonic() * 1000)
     try:
-        llm_response = await gemini.complete(
+        llm_response = await llm.complete(
             llm_messages,
             temperature=settings.chat_temperature,
             max_tokens=settings.chat_max_tokens,
         )
-    except GeminiServiceError as exc:
+    except LLMServiceError as exc:
         await session.rollback()
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
     latency_ms = max(0, int(time.monotonic() * 1000) - start_ms)
     prompt_tokens = int(llm_response.usage.get("prompt_tokens", 0))
     completion_tokens = int(llm_response.usage.get("completion_tokens", 0))
-    total_tokens = int(
-        llm_response.usage.get("total_tokens", prompt_tokens + completion_tokens)
-    )
+    total_tokens = int(llm_response.usage.get("total_tokens", prompt_tokens + completion_tokens))
 
     await repo.add_message(conv_id, MessageRole.USER, clean_message)
     await repo.add_message(
@@ -271,7 +271,7 @@ async def create_chat_completion(
         response=llm_response.content,
         metadata=ChatSyncMetadata(
             model=llm_response.model,
-            provider="gemini",
+            provider=getattr(llm, "provider_name", settings.llm_provider),
             tokens_prompt=prompt_tokens,
             tokens_completion=completion_tokens,
             total_tokens=total_tokens,
@@ -372,9 +372,7 @@ async def update_conversation(
     """Rename a conversation title."""
     _verify_csrf(x_csrf_token)
     repo = ChatRepository(session)
-    conv = await repo.update_conversation_title(
-        conversation_id, str(current_user.id), body.title
-    )
+    conv = await repo.update_conversation_title(conversation_id, str(current_user.id), body.title)
     if conv is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
     await session.commit()

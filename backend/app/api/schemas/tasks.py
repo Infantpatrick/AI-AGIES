@@ -146,4 +146,3 @@ class ReplanResponse(BaseModel):
 
     replanned_count: int
     replanned_tasks: list[TaskResponse]
-

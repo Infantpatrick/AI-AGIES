@@ -21,7 +21,9 @@ class ChatRepository:
     # Conversations                                                        #
     # ------------------------------------------------------------------ #
 
-    async def create_conversation(self, user_id: str, title: str = "New Conversation") -> Conversation:
+    async def create_conversation(
+        self, user_id: str, title: str = "New Conversation"
+    ) -> Conversation:
         """Create a new conversation for a user."""
         conv = Conversation(user_id=user_id, title=title)
         self._session.add(conv)

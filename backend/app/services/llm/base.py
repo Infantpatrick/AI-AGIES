@@ -29,6 +29,15 @@ class LLMResponse:
     finish_reason: str = "stop"
 
 
+class LLMServiceError(Exception):
+    """Safe, structured error raised by LLM providers for API consumers."""
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
 class LLMProvider(ABC):
     """Abstract interface for LLM providers.
 

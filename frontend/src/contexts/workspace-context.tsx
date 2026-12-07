@@ -382,7 +382,7 @@ const DEFAULT_PROVIDERS: LlmProviderInfo[] = [
   {
     id: "gemini",
     name: "Gemini",
-    model: "gemini-2.5-flash",
+    model: "gemini-3.5-flash-lite",
     connectivity: "backend",
     statusLabel: "Backend Adapter",
     description:
@@ -409,10 +409,10 @@ const DEFAULT_PROVIDERS: LlmProviderInfo[] = [
     id: "openai",
     name: "OpenAI",
     model: "gpt-4o-mini",
-    connectivity: "demo",
-    statusLabel: "Display Preset",
+    connectivity: "backend",
+    statusLabel: "Backend Adapter",
     description:
-      "Preview preset; backend currently routes via Gemini, Groq, Ollama, or Mock.",
+      "Configured on backend via LLM_PROVIDER=openai and OPENAI_API_KEY.",
   },
   {
     id: "claude",

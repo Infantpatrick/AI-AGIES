@@ -84,6 +84,7 @@ async def test_chat_stream_continues_conversation(client: AsyncClient) -> None:
     for line in r1.text.splitlines():
         if line.startswith("data:") and "conversation_id" in line:
             import json
+
             data = json.loads(line[5:].strip())
             conv_id = data.get("conversation_id")
             break

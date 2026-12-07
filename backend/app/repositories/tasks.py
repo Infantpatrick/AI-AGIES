@@ -100,11 +100,7 @@ class TaskRepository:
         offset: int = 0,
     ) -> list[Task]:
         """List tasks for a user with comprehensive filtering."""
-        stmt = (
-            select(Task)
-            .where(Task.user_id == user_id)
-            .options(selectinload(Task.subtasks))
-        )
+        stmt = select(Task).where(Task.user_id == user_id).options(selectinload(Task.subtasks))
 
         if root_only and parent_task_id is None:
             stmt = stmt.where(Task.parent_task_id.is_(None))
@@ -120,8 +116,7 @@ class TaskRepository:
         if search:
             query = f"%{search.strip().lower()}%"
             stmt = stmt.where(
-                func.lower(Task.title).like(query)
-                | func.lower(Task.description).like(query)
+                func.lower(Task.title).like(query) | func.lower(Task.description).like(query)
             )
 
         if due_before is not None:
@@ -130,11 +125,15 @@ class TaskRepository:
         if due_after is not None:
             stmt = stmt.where(Task.due_at >= due_after)
 
-        stmt = stmt.order_by(
-            Task.due_at.is_(None),
-            Task.due_at.asc(),
-            Task.created_at.desc(),
-        ).offset(offset).limit(limit)
+        stmt = (
+            stmt.order_by(
+                Task.due_at.is_(None),
+                Task.due_at.asc(),
+                Task.created_at.desc(),
+            )
+            .offset(offset)
+            .limit(limit)
+        )
 
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
@@ -182,13 +181,10 @@ class TaskRepository:
         before_utc: datetime | None = None,
     ) -> list[Task]:
         """Get tasks scheduled for future dates."""
-        stmt = (
-            select(Task)
-            .where(
-                Task.user_id == user_id,
-                Task.status.notin_([TaskStatus.DONE, TaskStatus.CANCELLED]),
-                Task.due_at > after_utc,
-            )
+        stmt = select(Task).where(
+            Task.user_id == user_id,
+            Task.status.notin_([TaskStatus.DONE, TaskStatus.CANCELLED]),
+            Task.due_at > after_utc,
         )
         if before_utc:
             stmt = stmt.where(Task.due_at <= before_utc)

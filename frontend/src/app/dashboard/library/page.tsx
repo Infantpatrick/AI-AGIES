@@ -234,15 +234,44 @@ function LibraryPageInner() {
     setOrganiseItem(null);
   };
 
-  const runDocumentAi = (promptText: string) => {
+  const runDocumentAi = async (promptText: string) => {
     if (!activeItem || aiStreaming) return;
     setAiError(null);
     setAiResponse("");
     setAiStreaming(true);
 
+    const isPdf =
+      activeItem.fileName.toLowerCase().endsWith(".pdf") ||
+      activeItem.mimeType === "application/pdf";
+
+    let pdfBase64: string | undefined;
+    if (
+      isPdf &&
+      !activeItem.contentText &&
+      activeItem.blob &&
+      activeItem.blob.size <= 4 * 1024 * 1024
+    ) {
+      try {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () =>
+            resolve(typeof reader.result === "string" ? reader.result : "");
+          reader.onerror = () =>
+            reject(reader.error ?? new Error("Failed to read PDF"));
+          reader.readAsDataURL(activeItem.blob as Blob);
+        });
+        const idx = dataUrl.indexOf(",");
+        pdfBase64 = idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl;
+      } catch {
+        // fallback cleanly to metadata note
+      }
+    }
+
     const docContext = activeItem.contentText
       ? activeItem.contentText.slice(0, 6000)
-      : `(No plain text extracted from binary ${activeItem.fileName}; type: ${activeItem.mimeType}, size: ${formatBytes(activeItem.sizeBytes)}.)`;
+      : pdfBase64
+        ? `(Attached PDF binary: ${activeItem.fileName}, ${formatBytes(activeItem.sizeBytes)})`
+        : `(No plain text extracted from binary ${activeItem.fileName}; type: ${activeItem.mimeType}, size: ${formatBytes(activeItem.sizeBytes)}.)`;
 
     const fullPrompt = [
       `Document Title: ${activeItem.title} (${activeItem.fileName})`,
@@ -261,7 +290,19 @@ function LibraryPageInner() {
       (detail) => {
         setAiStreaming(false);
         setAiError(detail);
-      }
+      },
+      pdfBase64
+        ? {
+            attachments: [
+              {
+                name: activeItem.fileName,
+                content: "",
+                mime_type: "application/pdf",
+                data_base64: pdfBase64,
+              },
+            ],
+          }
+        : undefined
     );
   };
 

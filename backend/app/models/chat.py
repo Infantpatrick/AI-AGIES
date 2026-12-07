@@ -49,9 +49,7 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         lazy="selectin",
     )
 
-    __table_args__ = (
-        Index("ix_conversations_user_updated", "user_id", "updated_at"),
-    )
+    __table_args__ = (Index("ix_conversations_user_updated", "user_id", "updated_at"),)
 
     def __repr__(self) -> str:
         return f"<Conversation id={self.id!r} title={self.title!r}>"

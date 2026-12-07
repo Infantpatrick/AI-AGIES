@@ -51,7 +51,9 @@ class TestTaskCreation:
             cookies=cookies,
             headers=_CSRF,
         )
-        assert p_res.status_code == 201, f"Failed to create parent: {p_res.status_code} {p_res.text}"
+        assert p_res.status_code == 201, (
+            f"Failed to create parent: {p_res.status_code} {p_res.text}"
+        )
         parent_id = p_res.json()["id"]
 
         # 2. Create subtask
@@ -82,7 +84,9 @@ class TestTaskCreation:
         cookies = dict(reg.cookies)
 
         # Parent -> Child
-        p1 = (await client.post("/tasks", json={"title": "P1"}, cookies=cookies, headers=_CSRF)).json()
+        p1 = (
+            await client.post("/tasks", json={"title": "P1"}, cookies=cookies, headers=_CSRF)
+        ).json()
         p2 = (
             await client.post(
                 "/tasks",
@@ -328,4 +332,3 @@ class TestCrossUserTaskIsolation:
             headers=_CSRF,
         )
         assert alice_del.status_code == 204
-

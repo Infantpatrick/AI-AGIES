@@ -172,9 +172,7 @@ async def register(
         expires_at=refresh_token_expires_at(),
     )
 
-    _set_auth_cookies(
-        response, access_token, raw_refresh, secure=settings.secure_cookies
-    )
+    _set_auth_cookies(response, access_token, raw_refresh, secure=settings.secure_cookies)
     logger.info("user_registered", user_id=user.id)
     return UserResponse.model_validate(user)
 
@@ -226,9 +224,7 @@ async def login(
         expires_at=refresh_token_expires_at(),
     )
 
-    _set_auth_cookies(
-        response, access_token, raw_refresh, secure=settings.secure_cookies
-    )
+    _set_auth_cookies(response, access_token, raw_refresh, secure=settings.secure_cookies)
     logger.info("user_logged_in", user_id=user.id)
     return UserResponse.model_validate(user)
 
@@ -328,9 +324,7 @@ async def refresh(
         expires_at=refresh_token_expires_at(),
     )
 
-    _set_auth_cookies(
-        response, new_access, raw_new_refresh, secure=settings.secure_cookies
-    )
+    _set_auth_cookies(response, new_access, raw_new_refresh, secure=settings.secure_cookies)
     return MessageResponse(message="Token refreshed.")
 
 

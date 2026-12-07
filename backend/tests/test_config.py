@@ -88,9 +88,7 @@ def test_environment_loading_and_precedence(
     _clear_environment(monkeypatch, "APP_ENV", "SECRET_KEY", "APP_NAME", "DEBUG")
     settings_file = tmp_path / "settings.env"
     settings_file.write_text(
-        "APP_ENV=production\n"
-        f"SECRET_KEY={_PRODUCTION_TEST_KEY}\n"
-        "APP_NAME=from-dotenv\n",
+        f"APP_ENV=production\nSECRET_KEY={_PRODUCTION_TEST_KEY}\nAPP_NAME=from-dotenv\n",
         encoding="utf-8",
     )
 
@@ -114,6 +112,7 @@ def test_environment_loading_and_precedence(
     assert from_constructor.app_env == "development"
     assert from_constructor.secret_key == "constructor-test-signing-key-only"
     assert from_constructor.app_name == "from-dotenv"
+
 
 def _production_settings(**overrides: object) -> Settings:
     values: dict[str, object] = {
@@ -235,4 +234,3 @@ def test_nonproduction_preserves_reduced_argon2_values(app_env: str) -> None:
         settings.argon2_memory_cost,
         settings.argon2_parallelism,
     ) == (1, 8, 1)
-
