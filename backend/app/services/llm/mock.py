@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 _MOCK_RESPONSES: dict[str, str] = {
     "default": (
-        "I'm the AGEIS mock AI assistant. I can help you with tasks, notes, "
+        "I'm NOVA, your personal AI assistant. I can help you with tasks, notes, "
         "and planning. This is a mock response for development and testing."
     ),
     "task": (
