@@ -170,3 +170,48 @@ class TestOpenAIProvider:
         mapped = provider._map_api_error(exc)
         assert mapped.status_code == 429
         assert "credits exhausted" in mapped.detail.lower()
+
+
+class TestGeminiProviderFallback:
+    """Isolated tests for GeminiProvider transient 503 fallback."""
+
+    @pytest.mark.asyncio
+    async def test_stream_falls_back_on_503(self) -> None:
+        from google.genai import errors as genai_errors
+
+        from app.services.llm.gemini_provider import GeminiProvider
+
+        settings = Settings(
+            secret_key="test-secret-key",
+            llm_provider="gemini",
+            gemini_api_key="fake-gemini-key",
+            gemini_model="gemini-3.5-flash-lite",
+            _env_file=None,
+        )
+        provider = GeminiProvider(settings)
+        calls: list[str] = []
+
+        async def _fake_stream_call(*, model: str, **_kwargs: object):
+            calls.append(model)
+            if len(calls) == 1:
+                raise genai_errors.APIError(
+                    503,
+                    {"error": {"code": 503, "message": "high demand"}},
+                    None,
+                )
+
+            async def _gen():
+                yield SimpleNamespace(text="Fallback works!")
+
+            return _gen()
+
+        fake_client = MagicMock()
+        fake_client.aio.models.generate_content_stream = _fake_stream_call
+        provider._client = fake_client
+
+        chunks = [
+            chunk async for chunk in provider.stream([ChatMessage(role="user", content="Hi")])
+        ]
+        assert "".join(chunks) == "Fallback works!"
+        assert len(calls) == 2
+        assert provider.model_name == calls[1]

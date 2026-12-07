@@ -93,7 +93,9 @@ class OpenAIProvider(LLMProvider):
                                 "text": f"[Attached File: {att_name}]\n{att_content}",
                             }
                         )
-                    elif att_b64 and att_mime == "application/pdf":
+                    elif att_b64 and (
+                        att_mime == "application/pdf" or att_name.lower().endswith(".pdf")
+                    ):
                         parts.append(
                             {
                                 "type": "file",

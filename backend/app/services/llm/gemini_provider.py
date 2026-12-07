@@ -43,6 +43,16 @@ class GeminiUpstreamError(GeminiServiceError):
     """Raised on upstream Gemini API or transport errors."""
 
 
+_FALLBACK_MODELS: tuple[str, ...] = (
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.7-flash",
+    "gemini-3.8-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-flash-latest",
+)
+
+
 class GeminiProvider(LLMProvider):
     """Reusable Google Gemini service using the official `google-genai` SDK."""
 
@@ -51,13 +61,25 @@ class GeminiProvider(LLMProvider):
     def __init__(self, settings: Any) -> None:
         self._api_key = (getattr(settings, "gemini_api_key", None) or "").strip()
         self._model: str = getattr(settings, "gemini_model", "gemini-3.5-flash-lite")
+        self._active_model: str = self._model
         self._timeout: float = float(getattr(settings, "gemini_timeout_seconds", 30.0))
         self._client: genai.Client | None = None
 
     @property
     def model_name(self) -> str:
-        """Return configured Gemini model name."""
-        return self._model
+        """Return the Gemini model name used for the active/last request."""
+        return self._active_model
+
+    def _candidate_models(self) -> list[str]:
+        """Return ordered primary + fallback models without duplicates."""
+        candidates = [self._model, *_FALLBACK_MODELS]
+        seen: set[str] = set()
+        ordered: list[str] = []
+        for model in candidates:
+            if model and model not in seen:
+                seen.add(model)
+                ordered.append(model)
+        return ordered
 
     def _get_client(self) -> genai.Client:
         """Return a configured Gen AI client, failing cleanly if the API key is absent."""
@@ -110,7 +132,9 @@ class GeminiProvider(LLMProvider):
                                 text=f"[Attached File: {att_name}]\n{att_content}"
                             )
                         )
-                    elif att_b64 and att_mime == "application/pdf":
+                    elif att_b64 and (
+                        att_mime == "application/pdf" or att_name.lower().endswith(".pdf")
+                    ):
                         try:
                             pdf_bytes = base64.b64decode(str(att_b64), validate=True)
                             parts.append(
@@ -196,44 +220,53 @@ class GeminiProvider(LLMProvider):
         temperature: float = 0.7,
         max_tokens: int = 1024,
     ) -> LLMResponse:
-        """Generate a complete response from Gemini."""
+        """Generate a complete response from Gemini, falling back on transient 503/404."""
         contents, config = self._prepare_request(
             messages,
             temperature=temperature,
             max_tokens=max_tokens,
         )
         client = self._get_client()
+        candidates = self._candidate_models()
+        response = None
+        used_model = self._model
 
-        try:
-            response = await asyncio.wait_for(
-                client.aio.models.generate_content(
-                    model=self._model,
-                    contents=contents,
-                    config=config,
-                ),
-                timeout=self._timeout,
-            )
-        except TimeoutError as exc:
-            logger.warning("gemini_timeout", model=self._model, timeout=self._timeout)
-            raise GeminiTimeoutError(
-                504,
-                "Gemini request timed out. Please try again.",
-            ) from exc
-        except httpx.TimeoutException as exc:
-            logger.warning("gemini_http_timeout", model=self._model, timeout=self._timeout)
-            raise GeminiTimeoutError(
-                504,
-                "Gemini request timed out. Please try again.",
-            ) from exc
-        except genai_errors.APIError as exc:
-            raise self._map_api_error(exc) from exc
-        except httpx.RequestError as exc:
-            logger.warning("gemini_network_error", model=self._model)
-            raise GeminiUpstreamError(
-                502,
-                "Unable to reach Gemini service. Please try again.",
-            ) from exc
+        for idx, model in enumerate(candidates):
+            is_last = idx == len(candidates) - 1
+            attempt_timeout = self._timeout if is_last else min(self._timeout, 12.0)
+            try:
+                response = await asyncio.wait_for(
+                    client.aio.models.generate_content(
+                        model=model,
+                        contents=contents,
+                        config=config,
+                    ),
+                    timeout=attempt_timeout,
+                )
+                used_model = model
+                self._active_model = model
+                break
+            except (TimeoutError, httpx.TimeoutException) as exc:
+                logger.warning("gemini_timeout", model=model, timeout=attempt_timeout)
+                if is_last:
+                    raise GeminiTimeoutError(
+                        504,
+                        "Gemini request timed out. Please try again.",
+                    ) from exc
+            except genai_errors.APIError as exc:
+                code = getattr(exc, "code", None) or 502
+                if not is_last and code in (404, 500, 503):
+                    logger.warning("gemini_model_fallback", model=model, status_code=code)
+                    continue
+                raise self._map_api_error(exc) from exc
+            except httpx.RequestError as exc:
+                logger.warning("gemini_network_error", model=model)
+                raise GeminiUpstreamError(
+                    502,
+                    "Unable to reach Gemini service. Please try again.",
+                ) from exc
 
+        assert response is not None
         text = (response.text or "").strip()
         if not text:
             raise GeminiUpstreamError(
@@ -249,15 +282,15 @@ class GeminiProvider(LLMProvider):
         )
 
         finish_reason = "stop"
-        candidates = getattr(response, "candidates", None) or []
-        if candidates:
-            raw_reason = getattr(candidates[0], "finish_reason", None)
+        resp_candidates = getattr(response, "candidates", None) or []
+        if resp_candidates:
+            raw_reason = getattr(resp_candidates[0], "finish_reason", None)
             if raw_reason is not None:
                 finish_reason = str(getattr(raw_reason, "value", raw_reason)).lower()
 
         return LLMResponse(
             content=text,
-            model=self._model,
+            model=used_model,
             usage={
                 "prompt_tokens": prompt_tokens,
                 "completion_tokens": completion_tokens,
@@ -273,57 +306,64 @@ class GeminiProvider(LLMProvider):
         temperature: float = 0.7,
         max_tokens: int = 1024,
     ) -> AsyncIterator[str]:
-        """Stream response text chunks from Gemini."""
+        """Stream response text chunks from Gemini, falling back on transient 503/404."""
         contents, config = self._prepare_request(
             messages,
             temperature=temperature,
             max_tokens=max_tokens,
         )
         client = self._get_client()
+        candidates = self._candidate_models()
 
-        try:
-            stream_iter = await asyncio.wait_for(
-                client.aio.models.generate_content_stream(
-                    model=self._model,
-                    contents=contents,
-                    config=config,
-                ),
-                timeout=self._timeout,
-            )
+        for idx, model in enumerate(candidates):
+            is_last = idx == len(candidates) - 1
+            attempt_timeout = self._timeout if is_last else min(self._timeout, 12.0)
             yielded_any = False
-            async for chunk in stream_iter:
-                try:
-                    chunk_text = getattr(chunk, "text", None)
-                except Exception:
-                    chunk_text = None
-                if chunk_text:
-                    yielded_any = True
-                    yield chunk_text
-            if not yielded_any:
+            try:
+                stream_iter = await asyncio.wait_for(
+                    client.aio.models.generate_content_stream(
+                        model=model,
+                        contents=contents,
+                        config=config,
+                    ),
+                    timeout=attempt_timeout,
+                )
+                async for chunk in stream_iter:
+                    try:
+                        chunk_text = getattr(chunk, "text", None)
+                    except Exception:
+                        chunk_text = None
+                    if chunk_text:
+                        if not yielded_any:
+                            self._active_model = model
+                        yielded_any = True
+                        yield chunk_text
+                if yielded_any:
+                    return
+                if is_last:
+                    raise GeminiUpstreamError(
+                        502,
+                        "Gemini returned an empty response. Please try again.",
+                    )
+            except (TimeoutError, httpx.TimeoutException) as exc:
+                logger.warning("gemini_stream_timeout", model=model)
+                if yielded_any or is_last:
+                    raise GeminiTimeoutError(
+                        504,
+                        "Gemini stream timed out. Please try again.",
+                    ) from exc
+            except genai_errors.APIError as exc:
+                code = getattr(exc, "code", None) or 502
+                if not yielded_any and not is_last and code in (404, 500, 503):
+                    logger.warning("gemini_stream_fallback", model=model, status_code=code)
+                    continue
+                raise self._map_api_error(exc) from exc
+            except httpx.RequestError as exc:
+                logger.warning("gemini_stream_network_error", model=model)
                 raise GeminiUpstreamError(
                     502,
-                    "Gemini returned an empty response. Please try again.",
-                )
-        except TimeoutError as exc:
-            logger.warning("gemini_stream_timeout", model=self._model)
-            raise GeminiTimeoutError(
-                504,
-                "Gemini stream timed out. Please try again.",
-            ) from exc
-        except httpx.TimeoutException as exc:
-            logger.warning("gemini_stream_http_timeout", model=self._model)
-            raise GeminiTimeoutError(
-                504,
-                "Gemini stream timed out. Please try again.",
-            ) from exc
-        except genai_errors.APIError as exc:
-            raise self._map_api_error(exc) from exc
-        except httpx.RequestError as exc:
-            logger.warning("gemini_stream_network_error", model=self._model)
-            raise GeminiUpstreamError(
-                502,
-                "Unable to reach Gemini service. Please try again.",
-            ) from exc
+                    "Unable to reach Gemini service. Please try again.",
+                ) from exc
 
     async def health_check(self) -> bool:
         """Verify Gemini API key and model reachability."""
