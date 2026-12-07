@@ -64,6 +64,10 @@ def get_llm_provider(settings: Settings = Depends(get_settings)) -> LLMProvider:
         from app.services.llm.gemini_provider import GeminiProvider
 
         return GeminiProvider(settings)
+    if settings.llm_provider == "openai":
+        from app.services.llm.openai_provider import OpenAIProvider
+
+        return OpenAIProvider(settings)
     if settings.llm_provider == "ollama":
         from app.services.llm.ollama_provider import OllamaProvider
 

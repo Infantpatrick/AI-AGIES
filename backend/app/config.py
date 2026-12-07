@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     # LLM
-    llm_provider: Literal["mock", "groq", "gemini", "ollama"] = "mock"
+    llm_provider: Literal["mock", "groq", "gemini", "openai", "ollama"] = "mock"
 
     # Embedder
     embedder_provider: Literal["mock"] = "mock"
@@ -49,11 +49,14 @@ class Settings(BaseSettings):
     # Provider keys (optional — only required for non-mock providers)
     groq_api_key: str | None = None
     gemini_api_key: str | None = None
+    openai_api_key: str | None = None
 
     # LLM model names
     groq_model: str = "llama-3.3-70b-versatile"
     gemini_model: str = "gemini-2.5-flash"
     gemini_timeout_seconds: float = 30.0
+    openai_model: str = "gpt-4o-mini"
+    openai_timeout_seconds: float = 30.0
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2:latest"
 

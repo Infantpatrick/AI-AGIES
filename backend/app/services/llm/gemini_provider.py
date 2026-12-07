@@ -14,18 +14,13 @@ from google.genai import errors as genai_errors
 from google.genai import types as genai_types
 
 from app.logging_config import get_logger
-from app.services.llm.base import ChatMessage, LLMProvider, LLMResponse
+from app.services.llm.base import ChatMessage, LLMProvider, LLMResponse, LLMServiceError
 
 logger = get_logger("services.llm.gemini")
 
 
-class GeminiServiceError(Exception):
+class GeminiServiceError(LLMServiceError):
     """Safe, structured error raised by the Gemini service for API consumers."""
-
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail)
-        self.status_code = status_code
-        self.detail = detail
 
 
 class GeminiValidationError(GeminiServiceError):
