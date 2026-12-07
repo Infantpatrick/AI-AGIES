@@ -50,7 +50,7 @@ class GeminiProvider(LLMProvider):
 
     def __init__(self, settings: Any) -> None:
         self._api_key = (getattr(settings, "gemini_api_key", None) or "").strip()
-        self._model: str = getattr(settings, "gemini_model", "gemini-2.5-flash")
+        self._model: str = getattr(settings, "gemini_model", "gemini-3.5-flash-lite")
         self._timeout: float = float(getattr(settings, "gemini_timeout_seconds", 30.0))
         self._client: genai.Client | None = None
 

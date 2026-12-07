@@ -382,7 +382,7 @@ const DEFAULT_PROVIDERS: LlmProviderInfo[] = [
   {
     id: "gemini",
     name: "Gemini",
-    model: "gemini-2.5-flash",
+    model: "gemini-3.5-flash-lite",
     connectivity: "backend",
     statusLabel: "Backend Adapter",
     description:

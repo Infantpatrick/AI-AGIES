@@ -53,7 +53,7 @@ class Settings(BaseSettings):
 
     # LLM model names
     groq_model: str = "llama-3.3-70b-versatile"
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_timeout_seconds: float = 30.0
     openai_model: str = "gpt-4o-mini"
     openai_timeout_seconds: float = 30.0
