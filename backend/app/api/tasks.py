@@ -218,4 +218,3 @@ async def replan_overdue(
     _verify_csrf(x_csrf_token)
     service = TaskService(session)
     return await service.replan_overdue(current_user, body.task_ids)
-

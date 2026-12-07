@@ -81,22 +81,24 @@ class OllamaProvider(LLMProvider):
             "stream": True,
             "options": {"temperature": temperature, "num_predict": max_tokens},
         }
-        async with httpx.AsyncClient(timeout=self._TIMEOUT) as client:
-            async with client.stream("POST", url, json=payload) as resp:
-                resp.raise_for_status()
-                async for line in resp.aiter_lines():
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        data = json.loads(line)
-                        chunk = data.get("message", {}).get("content", "")
-                        if chunk:
-                            yield chunk
-                        if data.get("done"):
-                            break
-                    except (json.JSONDecodeError, KeyError):
-                        continue
+        async with (
+            httpx.AsyncClient(timeout=self._TIMEOUT) as client,
+            client.stream("POST", url, json=payload) as resp,
+        ):
+            resp.raise_for_status()
+            async for line in resp.aiter_lines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    data = json.loads(line)
+                    chunk = data.get("message", {}).get("content", "")
+                    if chunk:
+                        yield chunk
+                    if data.get("done"):
+                        break
+                except (json.JSONDecodeError, KeyError):
+                    continue
 
     async def health_check(self) -> bool:
         """Check if Ollama server is running."""
@@ -118,7 +120,9 @@ async def _stream_wrapper(
     temperature: float = 0.7,
     max_tokens: int = 1024,
 ) -> AsyncIterator[str]:
-    async for chunk in _original_stream(self, messages, temperature=temperature, max_tokens=max_tokens):
+    async for chunk in _original_stream(
+        self, messages, temperature=temperature, max_tokens=max_tokens
+    ):
         yield chunk
 
 

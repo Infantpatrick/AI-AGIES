@@ -121,7 +121,11 @@ export default function ChatInput({
         name: f.name,
         sizeBytes: f.size,
         extractedText,
-        mimeType: f.type || (f.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : undefined),
+        mimeType:
+          f.type ||
+          (f.name.toLowerCase().endsWith(".pdf")
+            ? "application/pdf"
+            : undefined),
         dataBase64,
       });
     }

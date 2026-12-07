@@ -98,9 +98,7 @@ class Settings(BaseSettings):
             if not self.secret_key.strip():
                 raise ValueError("SECRET_KEY must not be empty in production")
             if len(self.secret_key.encode("utf-8")) < 32:
-                raise ValueError(
-                    "SECRET_KEY must be at least 32 UTF-8 bytes in production"
-                )
+                raise ValueError("SECRET_KEY must be at least 32 UTF-8 bytes in production")
 
             for name, value, minimum, maximum in (
                 ("argon2_memory_cost", self.argon2_memory_cost, 19456, 65536),
@@ -109,8 +107,7 @@ class Settings(BaseSettings):
             ):
                 if not minimum <= value <= maximum:
                     raise ValueError(
-                        f"{name} must be between {minimum} and {maximum} "
-                        "when APP_ENV is production"
+                        f"{name} must be between {minimum} and {maximum} when APP_ENV is production"
                     )
 
             self.debug = False

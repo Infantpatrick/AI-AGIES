@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sse_starlette.sse import AppStatus
 
 from app.config import Settings, get_settings
 from app.database import close_engine, init_engine
@@ -36,6 +37,14 @@ def _temporary_database_url(tmp_path: Path) -> str:
     return database_url
 
 
+@pytest.fixture(autouse=True)
+def reset_sse_app_status() -> Iterator[None]:
+    """Reset sse-starlette global exit event between function-scoped event loops."""
+    AppStatus.should_exit_event = None
+    yield
+    AppStatus.should_exit_event = None
+
+
 @pytest.fixture()
 def test_settings(tmp_path: Path) -> Settings:
     """Return deterministic test settings with dotenv loading disabled."""
@@ -43,7 +52,7 @@ def test_settings(tmp_path: Path) -> Settings:
         app_name="AGEIS-Test",
         app_env="testing",
         debug=True,
-        secret_key="ageis-isolated-test-signing-key",
+        secret_key="ageis-isolated-test-signing-key-01",
         host="127.0.0.1",
         port=8000,
         database_url=_temporary_database_url(tmp_path),

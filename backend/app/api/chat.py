@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -116,7 +117,7 @@ async def stream_chat(
         await session.commit()
         return target_conv_id
 
-    async def event_generator() -> object:  # type: ignore[return]
+    async def event_generator() -> AsyncIterator[dict[str, str]]:
         """Generate SSE events from the LLM stream."""
         full_response: list[str] = []
         start_ms = int(time.monotonic() * 1000)
@@ -139,10 +140,12 @@ async def stream_chat(
 
             yield {
                 "event": "done",
-                "data": json.dumps({
-                    "conversation_id": conv_id,
-                    "latency_ms": elapsed,
-                }),
+                "data": json.dumps(
+                    {
+                        "conversation_id": conv_id,
+                        "latency_ms": elapsed,
+                    }
+                ),
             }
 
         except asyncio.CancelledError:
@@ -249,9 +252,7 @@ async def create_chat_completion(
     latency_ms = max(0, int(time.monotonic() * 1000) - start_ms)
     prompt_tokens = int(llm_response.usage.get("prompt_tokens", 0))
     completion_tokens = int(llm_response.usage.get("completion_tokens", 0))
-    total_tokens = int(
-        llm_response.usage.get("total_tokens", prompt_tokens + completion_tokens)
-    )
+    total_tokens = int(llm_response.usage.get("total_tokens", prompt_tokens + completion_tokens))
 
     await repo.add_message(conv_id, MessageRole.USER, clean_message)
     await repo.add_message(
@@ -372,9 +373,7 @@ async def update_conversation(
     """Rename a conversation title."""
     _verify_csrf(x_csrf_token)
     repo = ChatRepository(session)
-    conv = await repo.update_conversation_title(
-        conversation_id, str(current_user.id), body.title
-    )
+    conv = await repo.update_conversation_title(conversation_id, str(current_user.id), body.title)
     if conv is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
     await session.commit()

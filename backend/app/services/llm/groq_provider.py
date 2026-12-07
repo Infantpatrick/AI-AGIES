@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -91,29 +90,31 @@ class GroqProvider(LLMProvider):
             "max_tokens": max_tokens,
             "stream": True,
         }
-        async with httpx.AsyncClient(timeout=self._TIMEOUT) as client:
-            async with client.stream(
+        async with (
+            httpx.AsyncClient(timeout=self._TIMEOUT) as client,
+            client.stream(
                 "POST",
                 f"{self._BASE_URL}/chat/completions",
                 headers=self._headers,
                 json=payload,
-            ) as resp:
-                resp.raise_for_status()
-                async for line in resp.aiter_lines():
-                    line = line.strip()
-                    if not line or not line.startswith("data: "):
-                        continue
-                    data_str = line[6:]
-                    if data_str == "[DONE]":
-                        break
-                    try:
-                        data = json.loads(data_str)
-                        delta = data["choices"][0].get("delta", {})
-                        chunk = delta.get("content") or ""
-                        if chunk:
-                            yield chunk
-                    except (json.JSONDecodeError, KeyError, IndexError):
-                        continue
+            ) as resp,
+        ):
+            resp.raise_for_status()
+            async for line in resp.aiter_lines():
+                line = line.strip()
+                if not line or not line.startswith("data: "):
+                    continue
+                data_str = line[6:]
+                if data_str == "[DONE]":
+                    break
+                try:
+                    data = json.loads(data_str)
+                    delta = data["choices"][0].get("delta", {})
+                    chunk = delta.get("content") or ""
+                    if chunk:
+                        yield chunk
+                except (json.JSONDecodeError, KeyError, IndexError):
+                    continue
 
     async def health_check(self) -> bool:
         """Ping Groq models endpoint to verify connectivity."""
@@ -127,9 +128,6 @@ class GroqProvider(LLMProvider):
         except Exception:
             return False
 
-    # Make stream() a proper async generator
-    stream.__doc__ = stream.__doc__  # type: ignore[method-assign]
-
 
 # Ensure stream is typed correctly as async generator
 _original_stream = GroqProvider.stream
@@ -142,7 +140,9 @@ async def _stream_wrapper(
     temperature: float = 0.7,
     max_tokens: int = 1024,
 ) -> AsyncIterator[str]:
-    async for chunk in _original_stream(self, messages, temperature=temperature, max_tokens=max_tokens):
+    async for chunk in _original_stream(
+        self, messages, temperature=temperature, max_tokens=max_tokens
+    ):
         yield chunk
 
 

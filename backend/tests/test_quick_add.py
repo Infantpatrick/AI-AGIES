@@ -64,4 +64,3 @@ class TestLLMQuickAddIntegration:
         assert draft.title == "Fix bug in login flow"
         assert draft.priority == TaskPriority.URGENT
         assert draft.estimate_minutes == 30
-

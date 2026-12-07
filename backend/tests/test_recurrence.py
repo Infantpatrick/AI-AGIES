@@ -65,4 +65,3 @@ class TestRecurrenceLimits:
         assert compute_next_due_date(start, "") is None
         assert compute_next_due_date(start, None) is None
         assert compute_next_due_date(start, "INVALID_RULE") is None
-

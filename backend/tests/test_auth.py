@@ -28,6 +28,12 @@ def _settings_for_env(
 ) -> Settings:
     values = base_settings.model_dump()
     values.update(app_env=app_env, debug=True)
+    if app_env == "production":
+        values.update(
+            argon2_time_cost=2,
+            argon2_memory_cost=19456,
+            argon2_parallelism=1,
+        )
     return Settings(**values, _env_file=None)
 
 
@@ -39,11 +45,7 @@ def _assert_auth_cookie_flags(response: Response, *, secure: bool) -> None:
     set_cookie_headers = response.headers.get_list("set-cookie")
     for cookie_name in ("access_token", "refresh_token"):
         header = next(
-            (
-                value
-                for value in set_cookie_headers
-                if value.split("=", 1)[0] == cookie_name
-            ),
+            (value for value in set_cookie_headers if value.split("=", 1)[0] == cookie_name),
             None,
         )
         assert header is not None
@@ -115,15 +117,11 @@ async def test_production_auth_cookies_are_secure_on_register_login_and_refresh(
     assert settings.secure_cookies is True
     _override_settings(app, settings)
 
-    registered = await client.post(
-        "https://test/auth/register", json=_ALICE, headers=_CSRF
-    )
+    registered = await client.post("https://test/auth/register", json=_ALICE, headers=_CSRF)
     assert registered.status_code == 201
     _assert_auth_cookie_flags(registered, secure=True)
 
-    logged_in = await client.post(
-        "https://test/auth/login", json=_ALICE, headers=_CSRF
-    )
+    logged_in = await client.post("https://test/auth/login", json=_ALICE, headers=_CSRF)
     assert logged_in.status_code == 200
     _assert_auth_cookie_flags(logged_in, secure=True)
 
@@ -148,18 +146,14 @@ async def test_auth_cookie_deletion_matches_issuance_attributes(
     secure = settings.secure_cookies
     base_url = "https://test" if secure else "http://test"
 
-    registered = await client.post(
-        f"{base_url}/auth/register", json=_ALICE, headers=_CSRF
-    )
+    registered = await client.post(f"{base_url}/auth/register", json=_ALICE, headers=_CSRF)
     assert registered.status_code == 201
     _assert_auth_cookie_flags(registered, secure=secure)
 
     if action == "logout":
         response = await client.post(f"{base_url}/auth/logout", headers=_CSRF)
     elif action == "logout-everywhere":
-        response = await client.post(
-            f"{base_url}/auth/logout-everywhere", headers=_CSRF
-        )
+        response = await client.post(f"{base_url}/auth/logout-everywhere", headers=_CSRF)
     elif action == "change-password":
         response = await client.post(
             f"{base_url}/auth/change-password",

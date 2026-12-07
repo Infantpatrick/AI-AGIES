@@ -52,9 +52,7 @@ def compute_next_due_date(
         try:
             # Format: YYYYMMDD or YYYYMMDDTHHMMSSZ
             if "T" in until_val:
-                until_dt = datetime.strptime(until_val, "%Y%m%dT%H%M%SZ").replace(
-                    tzinfo=UTC
-                )
+                until_dt = datetime.strptime(until_val, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
             else:
                 until_dt = datetime.strptime(until_val, "%Y%m%d").replace(
                     hour=23, minute=59, second=59, tzinfo=UTC

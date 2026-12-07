@@ -51,7 +51,9 @@ function sanitizeMessageContent(content: string): string {
   if (userPromptIdx !== -1) {
     return content.slice(userPromptIdx + "\n\nUser Prompt: ".length);
   }
-  return content.replace(/\[User-Approved Memory Context\][\s\S]*?(?=\n\n|$)/g, "").trim();
+  return content
+    .replace(/\[User-Approved Memory Context\][\s\S]*?(?=\n\n|$)/g, "")
+    .trim();
 }
 
 function CopyCodeButton({ code }: { code: string }) {

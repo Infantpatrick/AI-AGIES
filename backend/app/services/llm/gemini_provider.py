@@ -126,9 +126,7 @@ class GeminiProvider(LLMProvider):
                             )
                         except (binascii.Error, ValueError):
                             parts.append(
-                                genai_types.Part.from_text(
-                                    text=f"[Attached File: {att_name}]"
-                                )
+                                genai_types.Part.from_text(text=f"[Attached File: {att_name}]")
                             )
                     else:
                         parts.append(
@@ -252,8 +250,7 @@ class GeminiProvider(LLMProvider):
         prompt_tokens = int(getattr(usage_meta, "prompt_token_count", 0) or 0)
         completion_tokens = int(getattr(usage_meta, "candidates_token_count", 0) or 0)
         total_tokens = int(
-            getattr(usage_meta, "total_token_count", 0)
-            or (prompt_tokens + completion_tokens)
+            getattr(usage_meta, "total_token_count", 0) or (prompt_tokens + completion_tokens)
         )
 
         finish_reason = "stop"
