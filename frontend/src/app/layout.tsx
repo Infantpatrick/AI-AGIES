@@ -15,15 +15,16 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AGEIS — AI-Guided Executive Intelligence System",
+  title: "NOVA — Your Personal AI Assistant",
   description:
-    "Your AI-powered productivity platform for task management, intelligent chat, document analysis, and personal knowledge management.",
+    "NOVA is your personal AI productivity workspace for conversational assistance, tasks, planning, personal library, and memory.",
   keywords: [
-    "AI",
+    "NOVA",
+    "Personal AI Assistant",
     "productivity",
     "task management",
-    "document analysis",
-    "knowledge management",
+    "personal library",
+    "planner",
   ],
 };
 
@@ -35,7 +36,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
         <TooltipProvider delay={300}>

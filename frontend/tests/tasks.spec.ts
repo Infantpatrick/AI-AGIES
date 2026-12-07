@@ -14,7 +14,9 @@ test.describe("Phase 3: Tasks and Deadline Management Flow", () => {
     await page.click('button[type="submit"]');
 
     await expect(page).toHaveURL("/dashboard", { timeout: 10000 });
-    await expect(page.locator("h2#tasks-section")).toContainText("Tasks & Deadlines");
+    await page.click('aside a[href="/dashboard/tasks"]');
+    await expect(page).toHaveURL("/dashboard/tasks", { timeout: 10000 });
+    await expect(page.locator("#tasks-section")).toContainText("Tasks & Deadlines");
 
     // 2. Use Quick-Add Bar
     const quickInput = page.locator('input[placeholder*="Natural language task"]');
@@ -39,10 +41,8 @@ test.describe("Phase 3: Tasks and Deadline Management Flow", () => {
     await taskCheckbox.click();
 
     // 6. Test view filter tabs
-    await page.click('button:has-text("Today")');
-    await expect(page.locator('button:has-text("Today")')).toHaveClass(/bg-primary/);
-
-    await page.click('button:has-text("All")');
+    await page.click('button:has-text("pending")');
+    await page.click('button:has-text("all")');
     await expect(page.locator("text=Complete thesis bibliography")).toBeVisible();
 
     // 7. Expand subtasks and add a subtask
@@ -50,7 +50,7 @@ test.describe("Phase 3: Tasks and Deadline Management Flow", () => {
     const subtaskInput = page.locator('input[placeholder="Add a subtask..."]');
     await expect(subtaskInput).toBeVisible();
     await subtaskInput.fill("Check MLA citations");
-    await page.click('button:has-text("+ Add")');
+    await page.click('button:has-text("Add")');
 
     await expect(page.locator("text=Check MLA citations")).toBeVisible({ timeout: 5000 });
   });

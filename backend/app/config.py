@@ -52,7 +52,8 @@ class Settings(BaseSettings):
 
     # LLM model names
     groq_model: str = "llama-3.3-70b-versatile"
-    gemini_model: str = "gemini-1.5-flash"
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_timeout_seconds: float = 30.0
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2:latest"
 

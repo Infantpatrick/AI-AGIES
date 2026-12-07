@@ -1,50 +1,200 @@
-"""Gemini LLM provider — Google AI Studio REST streaming via httpx."""
+"""Gemini AI service powered by the official Google Gen AI Python SDK (`google-genai`)."""
 
 from __future__ import annotations
 
-import json
+import asyncio
+import base64
+import binascii
 from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types as genai_types
 
+from app.logging_config import get_logger
 from app.services.llm.base import ChatMessage, LLMProvider, LLMResponse
+
+logger = get_logger("services.llm.gemini")
+
+
+class GeminiServiceError(Exception):
+    """Safe, structured error raised by the Gemini service for API consumers."""
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+class GeminiValidationError(GeminiServiceError):
+    """Raised when the input prompt or message list is invalid."""
+
+
+class GeminiConfigurationError(GeminiServiceError):
+    """Raised when GEMINI_API_KEY is missing or misconfigured."""
+
+
+class GeminiRateLimitError(GeminiServiceError):
+    """Raised when Gemini returns HTTP 429 rate limit."""
+
+
+class GeminiTimeoutError(GeminiServiceError):
+    """Raised when a Gemini request exceeds the configured timeout."""
+
+
+class GeminiUpstreamError(GeminiServiceError):
+    """Raised on upstream Gemini API or transport errors."""
 
 
 class GeminiProvider(LLMProvider):
-    """Google Gemini provider using AI Studio REST API (free tier).
+    """Reusable Google Gemini service using the official `google-genai` SDK."""
 
-    Free tier: 15 req/min, 1M tokens/day on gemini-1.5-flash.
-    Docs: https://ai.google.dev/api/generate-content
-    """
-
-    _BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
-    _TIMEOUT = 30.0
-    _MAX_RETRIES = 1
+    provider_name = "gemini"
 
     def __init__(self, settings: Any) -> None:
-        self._api_key = settings.gemini_api_key or ""
-        self._model = settings.gemini_model
+        self._api_key = (getattr(settings, "gemini_api_key", None) or "").strip()
+        self._model: str = getattr(settings, "gemini_model", "gemini-2.5-flash")
+        self._timeout: float = float(getattr(settings, "gemini_timeout_seconds", 30.0))
+        self._client: genai.Client | None = None
 
-    def _build_contents(self, messages: list[ChatMessage]) -> list[dict[str, Any]]:
-        """Convert ChatMessage list to Gemini contents format.
+    @property
+    def model_name(self) -> str:
+        """Return configured Gemini model name."""
+        return self._model
 
-        Gemini uses 'user' and 'model' roles (not 'assistant').
-        System messages are prepended as a user turn.
-        """
-        contents: list[dict[str, Any]] = []
+    def _get_client(self) -> genai.Client:
+        """Return a configured Gen AI client, failing cleanly if the API key is absent."""
+        if not self._api_key:
+            raise GeminiConfigurationError(
+                503,
+                "Gemini API key is not configured on the server.",
+            )
+        if self._client is None:
+            timeout_ms = max(1000, int(self._timeout * 1000))
+            self._client = genai.Client(
+                api_key=self._api_key,
+                http_options=genai_types.HttpOptions(timeout=timeout_ms),
+            )
+        return self._client
+
+    def _prepare_request(
+        self,
+        messages: list[ChatMessage],
+        *,
+        temperature: float,
+        max_tokens: int,
+    ) -> tuple[list[genai_types.Content], genai_types.GenerateContentConfig]:
+        """Validate messages and convert them to `google-genai` Content + Config."""
+        if not messages:
+            raise GeminiValidationError(400, "Message must not be empty.")
+
+        system_parts: list[str] = []
+        contents: list[genai_types.Content] = []
+
         for msg in messages:
-            role = "model" if msg.role == "assistant" else "user"
-            # Gemini doesn't have a 'system' role — merge into first user turn
+            text = (msg.content or "").strip()
+            attachments = getattr(msg, "attachments", None) or []
+            if not text and not attachments:
+                continue
             if msg.role == "system":
-                # Prepend to first user message, or add as separate user turn
-                contents.append({"role": "user", "parts": [{"text": f"[System]: {msg.content}"}]})
+                if text:
+                    system_parts.append(text)
             else:
-                contents.append({"role": role, "parts": [{"text": msg.content}]})
-        return contents
+                role = "model" if msg.role == "assistant" else "user"
+                parts: list[genai_types.Part] = []
+                for att in attachments:
+                    att_name = str(att.get("name") or "document")
+                    att_content = str(att.get("content") or "").strip()
+                    att_mime = str(att.get("mime_type") or "").strip().lower()
+                    att_b64 = att.get("data_base64")
+                    if att_content:
+                        parts.append(
+                            genai_types.Part.from_text(
+                                text=f"[Attached File: {att_name}]\n{att_content}"
+                            )
+                        )
+                    elif att_b64 and att_mime == "application/pdf":
+                        try:
+                            pdf_bytes = base64.b64decode(str(att_b64), validate=True)
+                            parts.append(
+                                genai_types.Part.from_bytes(
+                                    data=pdf_bytes,
+                                    mime_type="application/pdf",
+                                )
+                            )
+                        except (binascii.Error, ValueError):
+                            parts.append(
+                                genai_types.Part.from_text(
+                                    text=f"[Attached File: {att_name}]"
+                                )
+                            )
+                    else:
+                        parts.append(
+                            genai_types.Part.from_text(text=f"[Attached File: {att_name}]")
+                        )
+                if text:
+                    parts.append(genai_types.Part.from_text(text=text))
+                if not parts:
+                    continue
+                if contents and contents[-1].role == role:
+                    existing_parts = list(contents[-1].parts or [])
+                    contents[-1] = genai_types.Content(
+                        role=role,
+                        parts=[*existing_parts, *parts],
+                    )
+                else:
+                    contents.append(genai_types.Content(role=role, parts=parts))
 
-    def _config(self, temperature: float, max_tokens: int) -> dict[str, Any]:
-        return {"temperature": temperature, "maxOutputTokens": max_tokens}
+        if not contents:
+            raise GeminiValidationError(400, "Message must not be empty.")
+
+        config = genai_types.GenerateContentConfig(
+            system_instruction="\n\n".join(system_parts) if system_parts else None,
+            temperature=temperature,
+            max_output_tokens=max_tokens,
+        )
+        return contents, config
+
+    def _map_api_error(self, exc: genai_errors.APIError) -> GeminiServiceError:
+        """Convert SDK APIError into a safe domain error without leaking keys."""
+        code = getattr(exc, "code", None) or 502
+        logger.warning("gemini_api_error", status_code=code, model=self._model)
+        if code == 429:
+            return GeminiRateLimitError(
+                429,
+                "Gemini rate limit exceeded. Please wait a moment and try again.",
+            )
+        if code in (401, 403):
+            return GeminiUpstreamError(
+                502,
+                "Gemini authentication failed. Please verify the server GEMINI_API_KEY.",
+            )
+        if code in (400, 404):
+            return GeminiUpstreamError(
+                400,
+                "Gemini rejected the request or configured model.",
+            )
+        return GeminiUpstreamError(
+            502,
+            "Gemini service is temporarily unavailable. Please try again.",
+        )
+
+    async def generate_reply(
+        self,
+        user_message: str,
+        *,
+        history: list[ChatMessage] | None = None,
+        temperature: float = 0.7,
+        max_tokens: int = 1024,
+    ) -> LLMResponse:
+        """Send a single user message (with optional prior turns) to Gemini."""
+        cleaned = (user_message or "").strip()
+        if not cleaned:
+            raise GeminiValidationError(400, "Message must not be empty.")
+        turns = [*(history or []), ChatMessage(role="user", content=cleaned)]
+        return await self.complete(turns, temperature=temperature, max_tokens=max_tokens)
 
     async def complete(
         self,
@@ -53,34 +203,76 @@ class GeminiProvider(LLMProvider):
         temperature: float = 0.7,
         max_tokens: int = 1024,
     ) -> LLMResponse:
-        """Non-streaming completion."""
-        url = f"{self._BASE_URL}/{self._model}:generateContent?key={self._api_key}"
-        payload: dict[str, Any] = {
-            "contents": self._build_contents(messages),
-            "generationConfig": self._config(temperature, max_tokens),
-        }
-        async with httpx.AsyncClient(timeout=self._TIMEOUT) as client:
-            for attempt in range(self._MAX_RETRIES + 1):
-                try:
-                    resp = await client.post(url, json=payload)
-                    resp.raise_for_status()
-                    data = resp.json()
-                    candidate = data["candidates"][0]
-                    text = candidate["content"]["parts"][0]["text"]
-                    usage = data.get("usageMetadata", {})
-                    return LLMResponse(
-                        content=text,
-                        model=self._model,
-                        usage={
-                            "prompt_tokens": usage.get("promptTokenCount", 0),
-                            "completion_tokens": usage.get("candidatesTokenCount", 0),
-                        },
-                        finish_reason=candidate.get("finishReason", "STOP").lower(),
-                    )
-                except (httpx.HTTPStatusError, httpx.RequestError):
-                    if attempt >= self._MAX_RETRIES:
-                        raise
-        raise RuntimeError("Gemini complete: exhausted retries")  # pragma: no cover
+        """Generate a complete response from Gemini."""
+        contents, config = self._prepare_request(
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+        client = self._get_client()
+
+        try:
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(
+                    model=self._model,
+                    contents=contents,
+                    config=config,
+                ),
+                timeout=self._timeout,
+            )
+        except TimeoutError as exc:
+            logger.warning("gemini_timeout", model=self._model, timeout=self._timeout)
+            raise GeminiTimeoutError(
+                504,
+                "Gemini request timed out. Please try again.",
+            ) from exc
+        except httpx.TimeoutException as exc:
+            logger.warning("gemini_http_timeout", model=self._model, timeout=self._timeout)
+            raise GeminiTimeoutError(
+                504,
+                "Gemini request timed out. Please try again.",
+            ) from exc
+        except genai_errors.APIError as exc:
+            raise self._map_api_error(exc) from exc
+        except httpx.RequestError as exc:
+            logger.warning("gemini_network_error", model=self._model)
+            raise GeminiUpstreamError(
+                502,
+                "Unable to reach Gemini service. Please try again.",
+            ) from exc
+
+        text = (response.text or "").strip()
+        if not text:
+            raise GeminiUpstreamError(
+                502,
+                "Gemini returned an empty response. Please try again.",
+            )
+
+        usage_meta = getattr(response, "usage_metadata", None)
+        prompt_tokens = int(getattr(usage_meta, "prompt_token_count", 0) or 0)
+        completion_tokens = int(getattr(usage_meta, "candidates_token_count", 0) or 0)
+        total_tokens = int(
+            getattr(usage_meta, "total_token_count", 0)
+            or (prompt_tokens + completion_tokens)
+        )
+
+        finish_reason = "stop"
+        candidates = getattr(response, "candidates", None) or []
+        if candidates:
+            raw_reason = getattr(candidates[0], "finish_reason", None)
+            if raw_reason is not None:
+                finish_reason = str(getattr(raw_reason, "value", raw_reason)).lower()
+
+        return LLMResponse(
+            content=text,
+            model=self._model,
+            usage={
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": total_tokens,
+            },
+            finish_reason=finish_reason,
+        )
 
     async def stream(
         self,
@@ -89,57 +281,68 @@ class GeminiProvider(LLMProvider):
         temperature: float = 0.7,
         max_tokens: int = 1024,
     ) -> AsyncIterator[str]:
-        """Streaming completion — yields text chunks as they arrive."""
-        url = f"{self._BASE_URL}/{self._model}:streamGenerateContent?key={self._api_key}&alt=sse"
-        payload: dict[str, Any] = {
-            "contents": self._build_contents(messages),
-            "generationConfig": self._config(temperature, max_tokens),
-        }
-        async with httpx.AsyncClient(timeout=self._TIMEOUT) as client:
-            async with client.stream("POST", url, json=payload) as resp:
-                resp.raise_for_status()
-                async for line in resp.aiter_lines():
-                    line = line.strip()
-                    if not line or not line.startswith("data: "):
-                        continue
-                    data_str = line[6:]
-                    if data_str == "[DONE]":
-                        break
-                    try:
-                        data = json.loads(data_str)
-                        candidates = data.get("candidates", [])
-                        if candidates:
-                            parts = candidates[0].get("content", {}).get("parts", [])
-                            for part in parts:
-                                text = part.get("text", "")
-                                if text:
-                                    yield text
-                    except (json.JSONDecodeError, KeyError, IndexError):
-                        continue
+        """Stream response text chunks from Gemini."""
+        contents, config = self._prepare_request(
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+        client = self._get_client()
+
+        try:
+            stream_iter = await asyncio.wait_for(
+                client.aio.models.generate_content_stream(
+                    model=self._model,
+                    contents=contents,
+                    config=config,
+                ),
+                timeout=self._timeout,
+            )
+            yielded_any = False
+            async for chunk in stream_iter:
+                try:
+                    chunk_text = getattr(chunk, "text", None)
+                except Exception:
+                    chunk_text = None
+                if chunk_text:
+                    yielded_any = True
+                    yield chunk_text
+            if not yielded_any:
+                raise GeminiUpstreamError(
+                    502,
+                    "Gemini returned an empty response. Please try again.",
+                )
+        except TimeoutError as exc:
+            logger.warning("gemini_stream_timeout", model=self._model)
+            raise GeminiTimeoutError(
+                504,
+                "Gemini stream timed out. Please try again.",
+            ) from exc
+        except httpx.TimeoutException as exc:
+            logger.warning("gemini_stream_http_timeout", model=self._model)
+            raise GeminiTimeoutError(
+                504,
+                "Gemini stream timed out. Please try again.",
+            ) from exc
+        except genai_errors.APIError as exc:
+            raise self._map_api_error(exc) from exc
+        except httpx.RequestError as exc:
+            logger.warning("gemini_stream_network_error", model=self._model)
+            raise GeminiUpstreamError(
+                502,
+                "Unable to reach Gemini service. Please try again.",
+            ) from exc
 
     async def health_check(self) -> bool:
-        """Ping models endpoint to verify API key and connectivity."""
+        """Verify Gemini API key and model reachability."""
+        if not self._api_key:
+            return False
         try:
-            url = f"{self._BASE_URL}?key={self._api_key}"
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                resp = await client.get(url)
-                return resp.status_code == 200
+            client = self._get_client()
+            await asyncio.wait_for(
+                client.aio.models.get(model=self._model),
+                timeout=5.0,
+            )
+            return True
         except Exception:
             return False
-
-
-_original_stream = GeminiProvider.stream
-
-
-async def _stream_wrapper(
-    self: GeminiProvider,
-    messages: list[ChatMessage],
-    *,
-    temperature: float = 0.7,
-    max_tokens: int = 1024,
-) -> AsyncIterator[str]:
-    async for chunk in _original_stream(self, messages, temperature=temperature, max_tokens=max_tokens):
-        yield chunk
-
-
-GeminiProvider.stream = _stream_wrapper  # type: ignore[method-assign]

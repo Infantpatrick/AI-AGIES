@@ -75,9 +75,20 @@ async function apiFetch<T>(
   if (!response.ok) {
     let detail = `HTTP ${response.status}`;
     try {
-      const errorBody = (await response.json()) as { detail?: string };
-      if (errorBody.detail) {
+      const errorBody = (await response.json()) as {
+        detail?: string | Array<{ msg?: string }>;
+      };
+      if (typeof errorBody.detail === "string") {
         detail = errorBody.detail;
+      } else if (
+        Array.isArray(errorBody.detail) &&
+        errorBody.detail.length > 0
+      ) {
+        detail = errorBody.detail
+          .map((item) =>
+            (item.msg ?? "Validation error").replace(/^Value error,\s*/i, "")
+          )
+          .join("; ");
       }
     } catch {
       // Response body wasn't JSON
@@ -299,8 +310,10 @@ export async function getTasks(params?: {
   if (params?.status) query.append("status", params.status);
   if (params?.priority) query.append("priority", params.priority);
   if (params?.search) query.append("search", params.search);
-  if (params?.parent_task_id) query.append("parent_task_id", params.parent_task_id);
-  if (params?.root_only !== undefined) query.append("root_only", String(params.root_only));
+  if (params?.parent_task_id)
+    query.append("parent_task_id", params.parent_task_id);
+  if (params?.root_only !== undefined)
+    query.append("root_only", String(params.root_only));
 
   const qs = query.toString();
   return apiClient.get<Task[]>(`/tasks${qs ? `?${qs}` : ""}`);
@@ -314,7 +327,10 @@ export async function createTask(data: CreateTaskInput): Promise<Task> {
   return apiClient.post<Task>("/tasks", data);
 }
 
-export async function updateTask(id: string, data: UpdateTaskInput): Promise<Task> {
+export async function updateTask(
+  id: string,
+  data: UpdateTaskInput
+): Promise<Task> {
   return apiClient.patch<Task>(`/tasks/${id}`, data);
 }
 
@@ -322,15 +338,24 @@ export async function deleteTask(id: string): Promise<void> {
   return apiClient.delete<void>(`/tasks/${id}`);
 }
 
-export async function bulkComplete(taskIds: string[]): Promise<{ completed_count: number; completed_task_ids: string[] }> {
-  return apiClient.post<{ completed_count: number; completed_task_ids: string[] }>("/tasks/bulk-complete", { task_ids: taskIds });
+export async function bulkComplete(
+  taskIds: string[]
+): Promise<{ completed_count: number; completed_task_ids: string[] }> {
+  return apiClient.post<{
+    completed_count: number;
+    completed_task_ids: string[];
+  }>("/tasks/bulk-complete", { task_ids: taskIds });
 }
 
 export async function parseQuickAdd(text: string): Promise<QuickAddDraft> {
   return apiClient.post<QuickAddDraft>("/tasks/quick-add/parse", { text });
 }
 
-export async function planGoal(goal: string, deadline?: string, totalEstimateMinutes?: number): Promise<GoalPlanResponse> {
+export async function planGoal(
+  goal: string,
+  deadline?: string,
+  totalEstimateMinutes?: number
+): Promise<GoalPlanResponse> {
   return apiClient.post<GoalPlanResponse>("/tasks/plan", {
     goal,
     deadline,
@@ -338,7 +363,9 @@ export async function planGoal(goal: string, deadline?: string, totalEstimateMin
   });
 }
 
-export async function replanOverdue(taskIds?: string[]): Promise<ReplanResponse> {
+export async function replanOverdue(
+  taskIds?: string[]
+): Promise<ReplanResponse> {
   return apiClient.post<ReplanResponse>("/tasks/replan", { task_ids: taskIds });
 }
 
@@ -380,18 +407,37 @@ export async function listConversations(): Promise<ConversationResponse[]> {
 }
 
 /** Get a single conversation with all its messages. */
-export async function getConversation(id: string): Promise<ConversationDetailResponse> {
+export async function getConversation(
+  id: string
+): Promise<ConversationDetailResponse> {
   return apiClient.get<ConversationDetailResponse>(`/chat/conversations/${id}`);
 }
 
 /** Rename a conversation. */
-export async function renameConversation(id: string, title: string): Promise<ConversationResponse> {
-  return apiClient.patch<ConversationResponse>(`/chat/conversations/${id}`, { title });
+export async function renameConversation(
+  id: string,
+  title: string
+): Promise<ConversationResponse> {
+  return apiClient.patch<ConversationResponse>(`/chat/conversations/${id}`, {
+    title,
+  });
 }
 
 /** Delete a conversation and all its messages. */
 export async function deleteConversation(id: string): Promise<void> {
   return apiClient.delete<void>(`/chat/conversations/${id}`);
+}
+
+export interface ChatAttachmentPayload {
+  name: string;
+  content?: string;
+  mime_type?: string;
+  data_base64?: string;
+}
+
+export interface StreamChatOptions {
+  memoryContext?: string[];
+  attachments?: ChatAttachmentPayload[];
 }
 
 /**
@@ -404,15 +450,23 @@ export function streamChat(
   conversationId: string | null,
   onToken: (text: string) => void,
   onDone: (meta: { conversation_id: string; latency_ms: number }) => void,
-  onError: (detail: string) => void
+  onError: (detail: string) => void,
+  options?: StreamChatOptions
 ): AbortController {
   const controller = new AbortController();
 
   const run = async () => {
-    const body = JSON.stringify({
+    const payload: Record<string, unknown> = {
       message,
       conversation_id: conversationId ?? undefined,
-    });
+    };
+    if (options?.memoryContext && options.memoryContext.length > 0) {
+      payload.memory_context = options.memoryContext;
+    }
+    if (options?.attachments && options.attachments.length > 0) {
+      payload.attachments = options.attachments;
+    }
+    const body = JSON.stringify(payload);
 
     let response: Response;
     try {
@@ -436,10 +490,22 @@ export function streamChat(
     if (!response.ok) {
       let detail = `HTTP ${response.status}`;
       try {
-        const errBody = (await response.json()) as { detail?: string };
-        if (errBody.detail) detail = errBody.detail;
+        const errBody = (await response.json()) as {
+          detail?: string;
+          error?: string;
+        };
+        if (typeof errBody.detail === "string" && errBody.detail) {
+          detail = errBody.detail;
+        } else if (typeof errBody.error === "string" && errBody.error) {
+          detail = errBody.error;
+        }
       } catch {
         // ignore
+      }
+      if (response.status === 429 && detail.startsWith("HTTP")) {
+        detail = "Rate limit exceeded. Please wait a moment and try again.";
+      } else if (response.status === 401) {
+        detail = "Session expired. Please sign in again.";
       }
       onError(detail);
       return;
@@ -453,6 +519,7 @@ export function streamChat(
 
     const decoder = new TextDecoder();
     let buffer = "";
+    let eventType = "";
 
     try {
       while (true) {
@@ -463,18 +530,22 @@ export function streamChat(
         const lines = buffer.split("\n");
         buffer = lines.pop() ?? "";
 
-        let eventType = "";
-        for (const line of lines) {
-          if (line.startsWith("event: ")) {
-            eventType = line.slice(7).trim();
-          } else if (line.startsWith("data: ")) {
-            const data = line.slice(6).trim();
+        for (const rawLine of lines) {
+          const line = rawLine.replace(/\r$/, "");
+          if (line === "") {
+            eventType = "";
+          } else if (line.startsWith("event:")) {
+            eventType = line.slice(6).trim();
+          } else if (line.startsWith("data:")) {
+            const data = line.slice(5).trim();
             try {
               const parsed = JSON.parse(data) as Record<string, unknown>;
               if (eventType === "token") {
                 onToken((parsed.text as string) ?? "");
               } else if (eventType === "done") {
-                onDone(parsed as { conversation_id: string; latency_ms: number });
+                onDone(
+                  parsed as { conversation_id: string; latency_ms: number }
+                );
               } else if (eventType === "error") {
                 onError((parsed.detail as string) ?? "AI error.");
               }

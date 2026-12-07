@@ -6,25 +6,54 @@ import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import type { Components } from "react-markdown";
 import {
+  BarChart3,
+  CalendarPlus,
+  Copy,
+  History,
+  Layers,
+  Paperclip,
+  Plus,
+  Sparkles,
+  Square,
+  Wand2,
+} from "lucide-react";
+import {
   ConversationDetailResponse,
   getConversation,
   streamChat,
 } from "@/lib/api-client";
-import ChatInput from "./chat-input";
+import { useAuth } from "@/contexts/auth-context";
+import { useWorkspace } from "@/contexts/workspace-context";
+import ChatInput, { type ChatAttachment } from "./chat-input";
 
 interface ChatWindowProps {
   conversationId: string | null;
   onConversationCreated: (id: string) => void;
+  onToggleHistory: () => void;
+  onNewChat: () => void;
+  historyOpen: boolean;
+  autoStartVoice?: boolean;
 }
 
 interface LocalMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  attachments?: string[];
   streaming?: boolean;
 }
 
-/* ── Copy-code button for code blocks ─────────────────────── */
+/** Strip legacy internal context blocks from historical user messages if present. */
+function sanitizeMessageContent(content: string): string {
+  const marker = "[User-Approved Memory Context]";
+  if (!content.includes(marker)) return content;
+  const userPromptIdx = content.indexOf("\n\nUser Prompt: ");
+  if (userPromptIdx !== -1) {
+    return content.slice(userPromptIdx + "\n\nUser Prompt: ".length);
+  }
+  return content.replace(/\[User-Approved Memory Context\][\s\S]*?(?=\n\n|$)/g, "").trim();
+}
+
 function CopyCodeButton({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
   const handleCopy = () => {
@@ -42,15 +71,13 @@ function CopyCodeButton({ code }: { code: string }) {
         top: 8,
         right: 8,
         padding: "3px 10px",
-        borderRadius: 5,
+        borderRadius: 6,
         fontSize: 11,
         fontWeight: 600,
-        border: "1px solid rgba(99,102,241,0.25)",
-        background: copied ? "rgba(99,102,241,0.2)" : "rgba(30,32,48,0.85)",
-        color: copied ? "var(--brand-400)" : "var(--text-muted)",
+        border: "1px solid rgba(124, 58, 237, 0.25)",
+        background: copied ? "#7C3AED" : "#FFFFFF",
+        color: copied ? "#FFFFFF" : "#5B21B6",
         cursor: "pointer",
-        transition: "all 0.15s ease",
-        letterSpacing: "0.03em",
       }}
     >
       {copied ? "Copied!" : "Copy"}
@@ -58,145 +85,157 @@ function CopyCodeButton({ code }: { code: string }) {
   );
 }
 
-/* ── ReactMarkdown component map ──────────────────────────── */
 const markdownComponents: Components = {
-  // Headings
   h1: ({ children }) => (
-    <h1 style={{ fontSize: "1.35em", fontWeight: 700, margin: "1.1em 0 0.4em", color: "var(--text-primary)", borderBottom: "1px solid var(--border-subtle)", paddingBottom: "0.3em" }}>
+    <h1
+      style={{
+        fontSize: "1.25em",
+        fontWeight: 700,
+        margin: "0.9em 0 0.4em",
+        color: "var(--text-primary)",
+        borderBottom: "1px solid var(--border-subtle)",
+        paddingBottom: "0.3em",
+      }}
+    >
       {children}
     </h1>
   ),
   h2: ({ children }) => (
-    <h2 style={{ fontSize: "1.15em", fontWeight: 700, margin: "1em 0 0.35em", color: "var(--text-primary)", borderBottom: "1px solid var(--border-subtle)", paddingBottom: "0.25em" }}>
+    <h2
+      style={{
+        fontSize: "1.12em",
+        fontWeight: 700,
+        margin: "0.85em 0 0.35em",
+        color: "var(--text-primary)",
+      }}
+    >
       {children}
     </h2>
   ),
   h3: ({ children }) => (
-    <h3 style={{ fontSize: "1em", fontWeight: 700, margin: "0.9em 0 0.3em", color: "var(--text-primary)" }}>
+    <h3
+      style={{
+        fontSize: "1em",
+        fontWeight: 700,
+        margin: "0.75em 0 0.25em",
+        color: "var(--text-primary)",
+      }}
+    >
       {children}
     </h3>
   ),
-  h4: ({ children }) => (
-    <h4 style={{ fontSize: "0.95em", fontWeight: 600, margin: "0.8em 0 0.25em", color: "var(--text-primary)" }}>
-      {children}
-    </h4>
-  ),
-
-  // Paragraph
   p: ({ children }) => (
-    <p style={{ margin: "0.55em 0", lineHeight: 1.75, color: "var(--text-primary)" }}>
+    <p
+      style={{
+        margin: "0.45em 0",
+        lineHeight: 1.7,
+        color: "var(--text-primary)",
+      }}
+    >
       {children}
     </p>
   ),
-
-  // Bold / italic
   strong: ({ children }) => (
-    <strong style={{ fontWeight: 700, color: "var(--text-primary)" }}>{children}</strong>
+    <strong style={{ fontWeight: 700, color: "#1B1330" }}>{children}</strong>
   ),
-  em: ({ children }) => (
-    <em style={{ fontStyle: "italic", color: "var(--text-secondary)" }}>{children}</em>
-  ),
-
-  // Lists
   ul: ({ children }) => (
-    <ul style={{ margin: "0.5em 0", paddingLeft: "1.4em", listStyleType: "disc", color: "var(--text-primary)" }}>
+    <ul
+      style={{ margin: "0.5em 0", paddingLeft: "1.4em", listStyleType: "disc" }}
+    >
       {children}
     </ul>
   ),
   ol: ({ children }) => (
-    <ol style={{ margin: "0.5em 0", paddingLeft: "1.4em", listStyleType: "decimal", color: "var(--text-primary)" }}>
+    <ol
+      style={{
+        margin: "0.5em 0",
+        paddingLeft: "1.4em",
+        listStyleType: "decimal",
+      }}
+    >
       {children}
     </ol>
   ),
   li: ({ children }) => (
-    <li style={{ margin: "0.25em 0", lineHeight: 1.7 }}>{children}</li>
+    <li style={{ margin: "0.25em 0", lineHeight: 1.65 }}>{children}</li>
   ),
-
-  // Blockquote
   blockquote: ({ children }) => (
-    <blockquote style={{
-      margin: "0.75em 0",
-      paddingLeft: "1em",
-      borderLeft: "3px solid rgba(99,102,241,0.5)",
-      color: "var(--text-secondary)",
-      fontStyle: "italic",
-      background: "rgba(99,102,241,0.06)",
-      borderRadius: "0 6px 6px 0",
-      padding: "0.5em 1em",
-    }}>
+    <blockquote
+      style={{
+        margin: "0.75em 0",
+        borderLeft: "3px solid #7C3AED",
+        color: "var(--text-secondary)",
+        background: "#F7F4FF",
+        borderRadius: "0 8px 8px 0",
+        padding: "0.5em 1em",
+      }}
+    >
       {children}
     </blockquote>
   ),
-
-  // Horizontal rule
-  hr: () => (
-    <hr style={{ border: "none", borderTop: "1px solid var(--border-subtle)", margin: "1em 0" }} />
-  ),
-
-  // Inline code
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   code: ({ className, children, ...props }: any) => {
     const isBlock = className?.startsWith("language-");
     if (isBlock) {
-      // Block code: rendered via pre below — just return children as-is
-      return <code className={className} {...props}>{children}</code>;
+      return (
+        <code className={className} {...props}>
+          {children}
+        </code>
+      );
     }
     return (
       <code
         style={{
-          fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
-          fontSize: "0.82em",
+          fontFamily: "var(--font-mono), monospace",
+          fontSize: "0.84em",
           padding: "2px 6px",
-          borderRadius: 4,
-          background: "rgba(99,102,241,0.12)",
-          color: "var(--brand-400)",
-          border: "1px solid rgba(99,102,241,0.18)",
+          borderRadius: 5,
+          background: "#F3EEFF",
+          color: "#5B21B6",
         }}
       >
         {children}
       </code>
     );
   },
-
-  // Fenced code block
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   pre: ({ children, ...props }: any) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const codeEl = ((children as React.ReactElement)?.props ?? {}) as any;
     const rawCode = String(codeEl.children ?? "").replace(/\n$/, "");
-    const lang = String(codeEl.className ?? "").replace("language-", "") || "code";
+    const lang =
+      String(codeEl.className ?? "").replace("language-", "") || "code";
 
     return (
       <div style={{ position: "relative", margin: "0.75em 0" }}>
-        {/* language label */}
-        <div style={{
-          position: "absolute",
-          top: 8,
-          left: 12,
-          fontSize: 10,
-          fontWeight: 700,
-          letterSpacing: "0.08em",
-          color: "var(--text-muted)",
-          textTransform: "uppercase",
-          userSelect: "none",
-        }}>
+        <div
+          style={{
+            position: "absolute",
+            top: 9,
+            left: 12,
+            fontSize: 10,
+            fontWeight: 700,
+            letterSpacing: "0.08em",
+            color: "#6D28D9",
+            textTransform: "uppercase",
+          }}
+        >
           {lang}
         </div>
-
         <CopyCodeButton code={rawCode} />
-
         <pre
           {...props}
           style={{
             margin: 0,
             padding: "2.4em 1em 1em",
-            borderRadius: 8,
-            background: "rgba(10,10,20,0.75)",
+            borderRadius: 12,
+            background: "#F7F4FF",
             border: "1px solid var(--border-subtle)",
             overflowX: "auto",
             fontSize: "0.82em",
             lineHeight: 1.65,
-            fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
+            fontFamily: "var(--font-mono), monospace",
+            color: "#1B1330",
           }}
         >
           {children}
@@ -204,60 +243,41 @@ const markdownComponents: Components = {
       </div>
     );
   },
-
-  // Links
   a: ({ href, children }) => (
     <a
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      style={{
-        color: "var(--brand-400)",
-        textDecoration: "underline",
-        textUnderlineOffset: 3,
-        textDecorationColor: "rgba(99,102,241,0.4)",
-      }}
+      style={{ color: "#7C3AED", textDecoration: "underline" }}
     >
       {children}
     </a>
   ),
-
-  // Tables (GFM)
-  table: ({ children }) => (
-    <div style={{ overflowX: "auto", margin: "0.75em 0" }}>
-      <table style={{ borderCollapse: "collapse", width: "100%", fontSize: "0.9em" }}>
-        {children}
-      </table>
-    </div>
-  ),
-  thead: ({ children }) => (
-    <thead style={{ background: "rgba(99,102,241,0.08)" }}>{children}</thead>
-  ),
-  tbody: ({ children }) => <tbody>{children}</tbody>,
-  tr: ({ children }) => (
-    <tr style={{ borderBottom: "1px solid var(--border-subtle)" }}>{children}</tr>
-  ),
-  th: ({ children }) => (
-    <th style={{ padding: "7px 12px", textAlign: "left", fontWeight: 700, color: "var(--text-primary)", whiteSpace: "nowrap" }}>
-      {children}
-    </th>
-  ),
-  td: ({ children }) => (
-    <td style={{ padding: "6px 12px", color: "var(--text-secondary)", verticalAlign: "top" }}>
-      {children}
-    </td>
-  ),
 };
 
-/* ── Assistant bubble: Markdown renderer ──────────────────── */
-function AssistantContent({ content, streaming }: { content: string; streaming?: boolean }) {
+function AssistantContent({
+  content,
+  streaming,
+}: {
+  content: string;
+  streaming?: boolean;
+}) {
   if (!content) {
     if (!streaming) return null;
     return (
-      <span className="flex items-center gap-1.5" style={{ color: "var(--text-muted)" }}>
-        <span className="w-1.5 h-1.5 rounded-full animate-bounce" style={{ background: "var(--text-muted)", animationDelay: "0ms" }} />
-        <span className="w-1.5 h-1.5 rounded-full animate-bounce" style={{ background: "var(--text-muted)", animationDelay: "150ms" }} />
-        <span className="w-1.5 h-1.5 rounded-full animate-bounce" style={{ background: "var(--text-muted)", animationDelay: "300ms" }} />
+      <span className="flex items-center gap-1.5">
+        <span
+          className="w-1.5 h-1.5 rounded-full animate-bounce"
+          style={{ background: "#7C3AED", animationDelay: "0ms" }}
+        />
+        <span
+          className="w-1.5 h-1.5 rounded-full animate-bounce"
+          style={{ background: "#8B5CF6", animationDelay: "150ms" }}
+        />
+        <span
+          className="w-1.5 h-1.5 rounded-full animate-bounce"
+          style={{ background: "#C4B5FD", animationDelay: "300ms" }}
+        />
       </span>
     );
   }
@@ -273,14 +293,104 @@ function AssistantContent({ content, streaming }: { content: string; streaming?:
   );
 }
 
-/* ── Main component ───────────────────────────────────────── */
-export default function ChatWindow({ conversationId, onConversationCreated }: ChatWindowProps) {
+/** Iridescent pastel violet/lavender pearl orb matching the reference visual. */
+function NovaGlowOrb() {
+  return (
+    <div
+      className="relative flex items-center justify-center animate-float"
+      style={{ width: 92, height: 92 }}
+      aria-hidden="true"
+    >
+      {/* Outer soft lavender glow */}
+      <div
+        className="absolute inset-0 rounded-full blur-xl"
+        style={{
+          background:
+            "radial-gradient(circle, rgba(139, 92, 246, 0.55) 0%, rgba(196, 181, 253, 0.25) 60%, transparent 100%)",
+        }}
+      />
+      {/* Iridescent pearl sphere */}
+      <div
+        className="relative rounded-full"
+        style={{
+          width: 78,
+          height: 78,
+          background:
+            "radial-gradient(circle at 64% 62%, rgba(254, 243, 199, 0.92) 0%, rgba(232, 121, 249, 0.72) 26%, rgba(139, 92, 246, 0.92) 60%, rgba(109, 40, 217, 0.96) 100%)",
+          boxShadow:
+            "inset 6px 6px 16px rgba(255, 255, 255, 0.58), inset -8px -10px 20px rgba(76, 29, 149, 0.45), 0 10px 28px rgba(124, 58, 237, 0.34)",
+          border: "1px solid rgba(255, 255, 255, 0.55)",
+        }}
+      />
+    </div>
+  );
+}
+
+const QUICK_ACTIONS = [
+  {
+    label: "Create AI Flow",
+    Icon: Wand2,
+    prompt: "Help me design an automated daily AI flow for my top priorities.",
+  },
+  {
+    label: "Build Automation",
+    Icon: Layers,
+    prompt: "Suggest a personal automation to organize my tasks and deadlines.",
+  },
+  {
+    label: "Analyze Process",
+    Icon: BarChart3,
+    prompt: "Analyze my current task load and suggest how to optimize my day.",
+  },
+  {
+    label: "Get AI Suggestion",
+    Icon: Sparkles,
+    prompt: "What should I focus on next based on my goals and tasks?",
+  },
+  {
+    label: "AI Task Planner",
+    Icon: CalendarPlus,
+    prompt:
+      "Break down my main goal into a step-by-step task plan for this week.",
+  },
+] as const;
+
+export default function ChatWindow({
+  conversationId,
+  onConversationCreated,
+  onToggleHistory,
+  onNewChat,
+  historyOpen,
+  autoStartVoice = false,
+}: ChatWindowProps) {
+  const { user } = useAuth();
+  const { pendingChatPrompt, setPendingChatPrompt, memories, profilePrefs } =
+    useWorkspace();
+
   const [messages, setMessages] = useState<LocalMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [greeting, setGreeting] = useState("Good Evening");
+
   const bottomRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const msgCounter = useRef(0);
+  const justCreatedConvIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const updateGreeting = () => {
+      const hour = new Date().getHours();
+      if (hour < 12) setGreeting("Good Morning");
+      else if (hour < 17) setGreeting("Good Afternoon");
+      else setGreeting("Good Evening");
+    };
+    const t = setTimeout(updateGreeting, 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  const userName =
+    profilePrefs.displayName.trim() || user?.email?.split("@")[0] || "There";
 
   useEffect(() => {
     let mounted = true;
@@ -289,16 +399,29 @@ export default function ChatWindow({ conversationId, onConversationCreated }: Ch
         if (mounted) setMessages([]);
         return;
       }
-      if (mounted) { setLoading(true); setError(null); }
+      if (justCreatedConvIdRef.current === conversationId) {
+        justCreatedConvIdRef.current = null;
+        return;
+      }
+      if (mounted) {
+        setLoading(true);
+        setError(null);
+      }
       try {
-        const data: ConversationDetailResponse = await getConversation(conversationId);
+        const data: ConversationDetailResponse =
+          await getConversation(conversationId);
         if (!mounted) return;
         setMessages(
-          data.messages.filter((m) => m.role !== "system").map((m) => ({
-            id: m.id,
-            role: m.role as "user" | "assistant",
-            content: m.content,
-          }))
+          data.messages
+            .filter((m) => m.role !== "system")
+            .map((m) => ({
+              id: m.id,
+              role: m.role as "user" | "assistant",
+              content:
+                m.role === "user"
+                  ? sanitizeMessageContent(m.content)
+                  : m.content,
+            }))
         );
       } catch {
         if (mounted) setError("Failed to load conversation.");
@@ -307,175 +430,349 @@ export default function ChatWindow({ conversationId, onConversationCreated }: Ch
       }
     };
     void load();
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+    };
   }, [conversationId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const msgCounter = useRef(0);
+  const handleSend = useCallback(
+    (text: string, attachments: ChatAttachment[] = []) => {
+      if (generating) return;
+      setError(null);
+      msgCounter.current += 1;
+      const userMsgId = `u-${msgCounter.current}`;
+      const assistantMsgId = `a-${msgCounter.current}`;
 
-  const handleSend = useCallback((text: string) => {
-    if (generating) return;
-    setError(null);
-    msgCounter.current += 1;
-    const userMsgId = `u-${msgCounter.current}`;
-    const assistantMsgId = `a-${msgCounter.current}`;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: userMsgId,
+          role: "user",
+          content: text,
+          attachments: attachments.map((a) => a.name),
+        },
+        { id: assistantMsgId, role: "assistant", content: "", streaming: true },
+      ]);
+      setGenerating(true);
 
-    setMessages((prev) => [
-      ...prev,
-      { id: userMsgId, role: "user", content: text },
-      { id: assistantMsgId, role: "assistant", content: "", streaming: true },
-    ]);
-    setGenerating(true);
+      const memoryContext = profilePrefs.useMemoryInChat
+        ? memories
+            .filter((m) => m.activeInContext)
+            .slice(0, 8)
+            .map((m) => `${m.title}: ${m.content}`)
+        : [];
 
-    abortRef.current = streamChat(
-      text,
+      const attachmentPayload = attachments.map((a) => ({
+        name: a.name,
+        content: a.extractedText ? a.extractedText.slice(0, 12000) : "",
+        mime_type: a.mimeType,
+        data_base64: a.dataBase64,
+      }));
+
+      abortRef.current = streamChat(
+        text,
+        conversationId,
+        (chunk) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId ? { ...m, content: m.content + chunk } : m
+            )
+          );
+        },
+        (meta) => {
+          setGenerating(false);
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId ? { ...m, streaming: false } : m
+            )
+          );
+          if (!conversationId) {
+            justCreatedConvIdRef.current = meta.conversation_id;
+            onConversationCreated(meta.conversation_id);
+          }
+        },
+        (detail) => {
+          setGenerating(false);
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId
+                ? { ...m, content: `⚠ ${detail}`, streaming: false }
+                : m
+            )
+          );
+          setError(detail);
+        },
+        {
+          memoryContext,
+          attachments: attachmentPayload,
+        }
+      );
+    },
+    [
+      generating,
       conversationId,
-      (chunk) => {
-        setMessages((prev) =>
-          prev.map((m) => m.id === assistantMsgId ? { ...m, content: m.content + chunk } : m)
-        );
-      },
-      (meta) => {
-        setGenerating(false);
-        setMessages((prev) => prev.map((m) => m.id === assistantMsgId ? { ...m, streaming: false } : m));
-        if (!conversationId) onConversationCreated(meta.conversation_id);
-      },
-      (detail) => {
-        setGenerating(false);
-        setMessages((prev) => prev.map((m) =>
-          m.id === assistantMsgId ? { ...m, content: "⚠ " + detail, streaming: false } : m
-        ));
-        setError(detail);
-      }
-    );
-  }, [generating, conversationId, onConversationCreated]);
+      onConversationCreated,
+      memories,
+      profilePrefs.useMemoryInChat,
+    ]
+  );
+
+  useEffect(() => {
+    if (!pendingChatPrompt || generating) return;
+    const prompt = pendingChatPrompt;
+    const timer = setTimeout(() => {
+      setPendingChatPrompt(null);
+      handleSend(prompt, []);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [pendingChatPrompt, generating, setPendingChatPrompt, handleSend]);
 
   const handleStop = () => {
     abortRef.current?.abort();
     setGenerating(false);
-    setMessages((prev) => prev.map((m) => m.streaming ? { ...m, streaming: false } : m));
+    setMessages((prev) =>
+      prev.map((m) => (m.streaming ? { ...m, streaming: false } : m))
+    );
   };
 
   const copy = (t: string) => void navigator.clipboard.writeText(t);
+  const isEmptyHero = !loading && messages.length === 0;
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-4 py-6">
-        <div className="max-w-3xl mx-auto flex flex-col gap-5">
+    <div
+      className="flex flex-col h-full relative"
+      style={{
+        background:
+          "radial-gradient(ellipse 68% 58% at 54% 30%, rgba(167, 139, 250, 0.28) 0%, rgba(221, 214, 254, 0.22) 34%, rgba(248, 246, 255, 0.94) 72%, #FFFFFF 100%)",
+      }}
+    >
+      {/* Top Canvas Header Bar: History button + Centered "AI Assistant" + New Chat */}
+      <div className="flex items-center justify-between px-5 pt-5 pb-2 shrink-0">
+        <button
+          onClick={onToggleHistory}
+          className="btn btn-ghost btn-xs rounded-full px-3 py-1.5"
+          style={{
+            background: historyOpen ? "#EDE9FE" : "rgba(255,255,255,0.85)",
+            color: historyOpen ? "#5B21B6" : "var(--text-secondary)",
+          }}
+        >
+          <History size={13} />
+          <span>History</span>
+        </button>
 
-          {loading && (
-            <div className="flex flex-col gap-3">
-              {[1, 2].map((n) => <div key={n} className="skeleton h-14 rounded-xl" />)}
+        <h1
+          className="text-lg sm:text-xl font-semibold tracking-tight"
+          style={{ color: "var(--text-primary)" }}
+        >
+          AI Assistant
+        </h1>
+
+        <button
+          onClick={onNewChat}
+          className="btn btn-ghost btn-xs rounded-full px-3 py-1.5"
+          style={{ background: "rgba(255,255,255,0.85)" }}
+        >
+          <Plus size={13} />
+          <span>New Chat</span>
+        </button>
+      </div>
+
+      {/* Body */}
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 flex flex-col">
+        {loading && (
+          <div className="max-w-3xl w-full mx-auto py-8 flex flex-col gap-3">
+            {[1, 2].map((n) => (
+              <div key={n} className="skeleton h-14 rounded-xl" />
+            ))}
+          </div>
+        )}
+
+        {/* ── Hero Empty State matching the visual reference ──── */}
+        {isEmptyHero && (
+          <div className="flex-1 flex flex-col items-center justify-center py-6 max-w-[740px] w-full mx-auto fade-in">
+            <div className="mb-5">
+              <NovaGlowOrb />
             </div>
-          )}
 
-          {!loading && messages.length === 0 && (
-            <div className="empty-state" style={{ paddingTop: 80 }}>
-              <div className="text-5xl animate-float">✦</div>
-              <h3>How can AGEIS help you?</h3>
-              <p>Ask me anything — planning, strategy, tasks, decisions, or research.</p>
-              <div className="grid grid-cols-2 gap-2 mt-4 w-full max-w-xs">
-                {[
-                  "Help me plan my week",
-                  "Break down a goal into tasks",
-                  "Draft an executive summary",
-                  "What should I prioritize?",
-                ].map((prompt) => (
+            <h2
+              suppressHydrationWarning
+              className="text-2xl sm:text-[32px] font-semibold tracking-tight text-center mb-2"
+              style={{ color: "#1B1330" }}
+            >
+              {greeting}, {userName}
+            </h2>
+            <p
+              className="text-sm sm:text-base font-medium text-center mb-1"
+              style={{ color: "#2D2347" }}
+            >
+              Master your day with AI automation
+            </p>
+            <p
+              className="text-xs text-center mb-8"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              Experience the next level of productivity. Let AI handle the
+              busywork
+            </p>
+
+            {/* Centered Ask Anything Composer */}
+            <ChatInput
+              onSend={handleSend}
+              disabled={generating}
+              variant="hero"
+              autoStartVoice={autoStartVoice}
+            />
+
+            {/* Quick Action Pill Row */}
+            <div className="w-full mt-7">
+              <div
+                className="text-xs font-semibold mb-3"
+                style={{ color: "#1B1330" }}
+              >
+                Quick Action
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {QUICK_ACTIONS.map(({ label, Icon, prompt }) => (
                   <button
-                    key={prompt}
-                    onClick={() => handleSend(prompt)}
-                    className="card card-hover text-left px-3 py-2.5 rounded-xl text-xs"
-                    style={{ color: "var(--text-secondary)", lineHeight: 1.4 }}
+                    key={label}
+                    onClick={() => handleSend(prompt, [])}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium transition-all hover:-translate-y-0.5"
+                    style={{
+                      background: "rgba(255, 255, 255, 0.92)",
+                      border: "1px solid rgba(124, 58, 237, 0.14)",
+                      color: "#2D2347",
+                      boxShadow: "0 2px 10px rgba(109, 40, 217, 0.05)",
+                    }}
                   >
-                    {prompt}
+                    <Icon size={13} style={{ color: "#5B21B6" }} />
+                    <span>{label}</span>
                   </button>
                 ))}
               </div>
             </div>
-          )}
+          </div>
+        )}
 
-          {messages.map((msg) => (
-            <div key={msg.id} className={`flex gap-3 fade-in ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-              {msg.role === "assistant" && (
-                <div
-                  className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 text-sm font-bold"
-                  style={{ background: "rgba(99,102,241,0.15)", color: "var(--brand-400)", border: "1px solid rgba(99,102,241,0.25)" }}
-                >
-                  ✦
-                </div>
-              )}
-
-              <div className="relative group max-w-[72%]">
-                {msg.role === "user" ? (
-                  /* User: plain text, no Markdown */
-                  <div className="px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap bubble-user">
-                    {msg.content}
-                  </div>
-                ) : (
-                  /* Assistant: Markdown rendered */
+        {/* ── Active Conversation Thread ──────────────────────── */}
+        {!loading && messages.length > 0 && (
+          <div className="max-w-3xl w-full mx-auto py-5 flex flex-col gap-5">
+            {messages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`flex gap-3 fade-in ${
+                  msg.role === "user" ? "justify-end" : "justify-start"
+                }`}
+              >
+                {msg.role === "assistant" && (
                   <div
-                    className="bubble-assistant"
+                    className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5"
                     style={{
-                      padding: "12px 16px",
-                      fontSize: "0.875rem",
-                      /* reset whitespace so Markdown controls layout */
-                      whiteSpace: "normal",
-                      overflowWrap: "break-word",
+                      background: "#EDE9FE",
+                      color: "#7C3AED",
                     }}
                   >
-                    <AssistantContent content={msg.content} streaming={msg.streaming} />
+                    <Sparkles size={14} />
                   </div>
                 )}
 
-                {/* Copy-whole-message button (assistant only, after streaming) */}
-                {msg.role === "assistant" && !msg.streaming && msg.content && (
-                  <button
-                    onClick={() => copy(msg.content)}
-                    className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded"
-                    style={{ background: "var(--bg-overlay)", color: "var(--text-muted)" }}
-                    title="Copy message"
+                <div className="relative group max-w-[78%]">
+                  {msg.role === "user" ? (
+                    <div className="px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap bubble-user">
+                      {msg.attachments && msg.attachments.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 mb-2">
+                          {msg.attachments.map((name) => (
+                            <span
+                              key={name}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium"
+                              style={{ background: "rgba(255,255,255,0.2)" }}
+                            >
+                              <Paperclip size={10} />
+                              {name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {msg.content}
+                    </div>
+                  ) : (
+                    <div
+                      className="bubble-assistant"
+                      style={{
+                        padding: "12px 16px",
+                        fontSize: "0.875rem",
+                        whiteSpace: "normal",
+                        overflowWrap: "break-word",
+                      }}
+                    >
+                      <AssistantContent
+                        content={msg.content}
+                        streaming={msg.streaming}
+                      />
+                    </div>
+                  )}
+
+                  {msg.role === "assistant" &&
+                    !msg.streaming &&
+                    msg.content && (
+                      <button
+                        onClick={() => copy(msg.content)}
+                        className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg"
+                        style={{
+                          background: "#F3EEFF",
+                          color: "#6D28D9",
+                        }}
+                        title="Copy message"
+                      >
+                        <Copy size={12} />
+                      </button>
+                    )}
+                </div>
+
+                {msg.role === "user" && (
+                  <div
+                    className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 text-xs font-bold"
+                    style={{
+                      background: "#EDE9FE",
+                      color: "#5B21B6",
+                    }}
                   >
-                    <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 0 1-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 0 1 1.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 0 0-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 0 1-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 0 0-3.375-3.375h-1.5a1.125 1.125 0 0 1-1.125-1.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H9.75" />
-                    </svg>
-                  </button>
+                    {userName.slice(0, 1).toUpperCase()}
+                  </div>
                 )}
               </div>
+            ))}
 
-              {msg.role === "user" && (
-                <div
-                  className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 text-xs font-bold"
-                  style={{ background: "var(--bg-elevated)", color: "var(--text-secondary)", border: "1px solid var(--border-muted)" }}
-                >
-                  U
-                </div>
-              )}
-            </div>
-          ))}
+            {generating && (
+              <div className="flex justify-center">
+                <button onClick={handleStop} className="btn btn-ghost btn-sm">
+                  <Square size={12} />
+                  Stop generating
+                </button>
+              </div>
+            )}
 
-          {/* Stop generating button */}
-          {generating && (
-            <div className="flex justify-center">
-              <button onClick={handleStop} className="btn btn-ghost btn-sm flex items-center gap-2">
-                <span className="w-3 h-3 rounded-sm" style={{ background: "var(--text-secondary)" }} />
-                Stop generating
-              </button>
-            </div>
-          )}
+            {error && !generating && (
+              <p
+                className="text-xs text-center"
+                style={{ color: "var(--color-danger)" }}
+              >
+                {error}
+              </p>
+            )}
 
-          {error && !generating && (
-            <p className="text-xs text-center" style={{ color: "var(--color-danger)" }}>{error}</p>
-          )}
-
-          <div ref={bottomRef} />
-        </div>
+            <div ref={bottomRef} />
+          </div>
+        )}
       </div>
 
-      <ChatInput onSend={handleSend} disabled={generating} />
+      {/* Docked composer at bottom once conversation starts */}
+      {!isEmptyHero && (
+        <ChatInput onSend={handleSend} disabled={generating} variant="docked" />
+      )}
     </div>
   );
 }

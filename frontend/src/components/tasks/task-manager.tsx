@@ -2,36 +2,75 @@
 
 import { useEffect, useState, useCallback } from "react";
 import {
+  Clock,
+  Pencil,
+  Plus,
+  Repeat,
+  Search,
+  Target,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
   getTasks,
   updateTask,
   deleteTask,
   createTask,
   replanOverdue,
   Task,
+  TaskPriority,
   TaskStatus,
 } from "@/lib/api-client";
+import { useWorkspace, type TaskCategory } from "@/contexts/workspace-context";
+import { useToast } from "@/contexts/toast-context";
 import TaskQuickAdd from "@/components/tasks/task-quick-add";
 import TaskGoalPlanner from "@/components/tasks/task-goal-planner";
 
-type ViewTab = "all" | "today" | "upcoming" | "overdue";
+type StatusTab = "all" | "pending" | "completed" | "overdue";
 
 export default function TaskManager() {
+  const {
+    refreshTasks: syncWorkspaceTasks,
+    getTaskCategory,
+    setTaskCategory,
+  } = useWorkspace();
+  const { toast } = useToast();
+
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [activeView, setActiveView] = useState<ViewTab>("all");
+  const [statusTab, setStatusTab] = useState<StatusTab>("all");
+  const [priorityFilter, setPriorityFilter] = useState<"all" | TaskPriority>(
+    "all"
+  );
   const [search, setSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showGoalPlanner, setShowGoalPlanner] = useState(false);
   const [isReplanning, setIsReplanning] = useState(false);
-  const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>({});
-  const [newSubtaskTitle, setNewSubtaskTitle] = useState<Record<string, string>>({});
+  const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>(
+    {}
+  );
+  const [newSubtaskTitle, setNewSubtaskTitle] = useState<
+    Record<string, string>
+  >({});
+
+  // Create / Edit Modal
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+  const [editPriority, setEditPriority] = useState<TaskPriority>("medium");
+  const [editStatus, setEditStatus] = useState<TaskStatus>("todo");
+  const [editDueAt, setEditDueAt] = useState("");
+  const [editEstimate, setEditEstimate] = useState("");
+  const [editCategory, setEditCategory] = useState<TaskCategory>("General");
 
   const reloadTasks = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
       const data = await getTasks({
-        view: activeView,
+        view: statusTab === "overdue" ? "overdue" : "all",
+        priority: priorityFilter === "all" ? undefined : priorityFilter,
         search: search.trim() || undefined,
         root_only: true,
       });
@@ -41,12 +80,13 @@ export default function TaskManager() {
     } finally {
       setIsLoading(false);
     }
-  }, [activeView, search]);
+  }, [statusTab, priorityFilter, search]);
 
   useEffect(() => {
     let mounted = true;
     getTasks({
-      view: activeView,
+      view: statusTab === "overdue" ? "overdue" : "all",
+      priority: priorityFilter === "all" ? undefined : priorityFilter,
       search: search.trim() || undefined,
       root_only: true,
     })
@@ -54,6 +94,7 @@ export default function TaskManager() {
         if (mounted) {
           setTasks(data);
           setIsLoading(false);
+          setError(null);
         }
       })
       .catch((err: unknown) => {
@@ -66,7 +107,17 @@ export default function TaskManager() {
     return () => {
       mounted = false;
     };
-  }, [activeView, search]);
+  }, [statusTab, priorityFilter, search]);
+
+  const visibleTasks = tasks.filter((t) => {
+    if (statusTab === "pending") {
+      return t.status !== "done" && t.status !== "cancelled";
+    }
+    if (statusTab === "completed") {
+      return t.status === "done";
+    }
+    return true;
+  });
 
   const handleToggleTaskStatus = async (task: Task) => {
     const newStatus: TaskStatus = task.status === "done" ? "todo" : "done";
@@ -75,10 +126,15 @@ export default function TaskManager() {
       setTasks((prev) =>
         prev.map((t) => (t.id === task.id ? { ...t, ...updated } : t))
       );
-      // Reload if recurring to show newly spawned task
       if (task.recurrence_rule && newStatus === "done") {
         await reloadTasks();
       }
+      void syncWorkspaceTasks();
+      toast({
+        title: newStatus === "done" ? "Task completed" : "Task reopened",
+        description: task.title,
+        variant: newStatus === "done" ? "success" : "info",
+      });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to update task");
     }
@@ -88,12 +144,86 @@ export default function TaskManager() {
     try {
       await deleteTask(taskId);
       setTasks((prev) => prev.filter((t) => t.id !== taskId));
+      void syncWorkspaceTasks();
+      toast({ title: "Task deleted", variant: "info" });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to delete task");
     }
   };
 
-  const handleToggleSubtask = async (parentTaskId: string, subtaskId: string, currentStatus: TaskStatus) => {
+  const openCreateModal = () => {
+    setEditingTask(null);
+    setEditTitle("");
+    setEditDesc("");
+    setEditPriority("medium");
+    setEditStatus("todo");
+    setEditDueAt("");
+    setEditEstimate("");
+    setEditCategory("General");
+    setModalOpen(true);
+  };
+
+  const openEditModal = (task: Task) => {
+    setEditingTask(task);
+    setEditTitle(task.title);
+    setEditDesc(task.description ?? "");
+    setEditPriority(task.priority);
+    setEditStatus(task.status);
+    setEditDueAt(
+      task.due_at ? new Date(task.due_at).toISOString().slice(0, 16) : ""
+    );
+    setEditEstimate(task.estimate_minutes ? String(task.estimate_minutes) : "");
+    setEditCategory(getTaskCategory(task));
+    setModalOpen(true);
+  };
+
+  const handleSaveTaskModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTitle.trim()) return;
+    const dueIso = editDueAt ? new Date(editDueAt).toISOString() : null;
+    const est = editEstimate ? parseInt(editEstimate, 10) : null;
+
+    try {
+      if (editingTask) {
+        const updated = await updateTask(editingTask.id, {
+          title: editTitle.trim(),
+          description: editDesc.trim() || null,
+          priority: editPriority,
+          status: editStatus,
+          due_at: dueIso,
+          estimate_minutes: est,
+        });
+        setTasks((prev) =>
+          prev.map((t) => (t.id === editingTask.id ? { ...t, ...updated } : t))
+        );
+        setTaskCategory(editingTask.id, editCategory);
+        toast({ title: "Task updated", variant: "success" });
+      } else {
+        const created = await createTask({
+          title: editTitle.trim(),
+          description: editDesc.trim() || null,
+          priority: editPriority,
+          status: editStatus,
+          due_at: dueIso,
+          estimate_minutes: est,
+          source: "user",
+        });
+        setTaskCategory(created.id, editCategory);
+        setTasks((prev) => [created, ...prev]);
+        toast({ title: "Task created", variant: "success" });
+      }
+      void syncWorkspaceTasks();
+      setModalOpen(false);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to save task");
+    }
+  };
+
+  const handleToggleSubtask = async (
+    parentTaskId: string,
+    subtaskId: string,
+    currentStatus: TaskStatus
+  ) => {
     const newStatus: TaskStatus = currentStatus === "done" ? "todo" : "done";
     try {
       await updateTask(subtaskId, { status: newStatus });
@@ -118,10 +248,7 @@ export default function TaskManager() {
     if (!title) return;
 
     try {
-      const newSub = await createTask({
-        title,
-        parent_task_id: parentTaskId,
-      });
+      const newSub = await createTask({ title, parent_task_id: parentTaskId });
       setTasks((prev) =>
         prev.map((t) =>
           t.id === parentTaskId
@@ -141,8 +268,12 @@ export default function TaskManager() {
     try {
       await replanOverdue();
       await reloadTasks();
+      void syncWorkspaceTasks();
+      toast({ title: "Overdue tasks rescheduled", variant: "success" });
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to replan overdue tasks");
+      setError(
+        err instanceof Error ? err.message : "Failed to replan overdue tasks"
+      );
     } finally {
       setIsReplanning(false);
     }
@@ -153,92 +284,135 @@ export default function TaskManager() {
   };
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-4xl mx-auto">
-      {/* Quick Add Bar */}
+    <div className="flex flex-col gap-5 w-full max-w-5xl mx-auto fade-in">
       <TaskQuickAdd
         onTaskCreated={(newTask) => {
           setTasks((prev) => [newTask, ...prev]);
+          void syncWorkspaceTasks();
+          toast({
+            title: "Task created",
+            description: newTask.title,
+            variant: "success",
+          });
         }}
       />
 
-      {/* Control Bar: Tabs, Search & Goal Planner button */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        {/* View Tabs */}
-        <div className="flex bg-surface border border-border p-1 rounded-xl text-xs font-medium">
-          {(["all", "today", "upcoming", "overdue"] as ViewTab[]).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveView(tab)}
-              className={`px-3 py-1.5 rounded-lg capitalize transition-colors ${
-                activeView === tab
-                  ? "bg-primary text-white shadow-sm"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
+      {/* Control Bar: All / Pending / Completed / Overdue + Priority + Search + Actions */}
+      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+        <div
+          className="flex flex-wrap p-1 rounded-xl text-xs font-semibold w-fit"
+          style={{
+            background: "#FFFFFF",
+            border: "1px solid var(--border-subtle)",
+          }}
+        >
+          {(["all", "pending", "completed", "overdue"] as StatusTab[]).map(
+            (tab) => (
+              <button
+                key={tab}
+                onClick={() => setStatusTab(tab)}
+                className="px-3.5 py-1.5 rounded-lg capitalize transition-all"
+                style={{
+                  background: statusTab === tab ? "#7C3AED" : "transparent",
+                  color:
+                    statusTab === tab ? "#FFFFFF" : "var(--text-secondary)",
+                }}
+              >
+                {tab}
+              </button>
+            )
+          )}
         </div>
 
-        {/* Actions & Search */}
-        <div className="flex items-center gap-2">
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search tasks..."
-            className="bg-surface border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted/60 w-36 sm:w-48 focus:outline-none focus:border-primary/60"
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={priorityFilter}
+            onChange={(e) =>
+              setPriorityFilter(e.target.value as "all" | TaskPriority)
+            }
+            aria-label="Filter by priority"
+            className="input py-1.5 text-xs w-32"
+          >
+            <option value="all">All Priorities</option>
+            <option value="urgent">Urgent</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
 
-          {activeView === "overdue" && (
+          <div className="relative">
+            <Search
+              size={13}
+              className="absolute left-3 top-1/2 -translate-y-1/2"
+              style={{ color: "var(--text-muted)" }}
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search tasks..."
+              className="input pl-8 py-1.5 text-xs w-44 sm:w-48"
+            />
+          </div>
+
+          {statusTab === "overdue" && (
             <button
               onClick={handleReplanOverdue}
-              disabled={isReplanning || tasks.length === 0}
-              className="bg-amber-600/20 text-amber-300 border border-amber-600/40 hover:bg-amber-600/30 text-xs px-3 py-1.5 rounded-lg font-medium transition-colors disabled:opacity-50"
+              disabled={isReplanning || visibleTasks.length === 0}
+              className="btn btn-soft btn-sm"
             >
-              {isReplanning ? "Replanning..." : "⏰ Re-plan Overdue"}
+              <Clock size={13} />
+              {isReplanning ? "Replanning..." : "Re-plan Overdue"}
             </button>
           )}
 
           <button
             onClick={() => setShowGoalPlanner(true)}
-            className="bg-surface hover:bg-surface-hover border border-border text-foreground text-xs px-3 py-1.5 rounded-lg font-medium transition-colors flex items-center gap-1"
+            className="btn btn-ghost btn-sm"
           >
-            <span>🎯</span>
+            <Target size={14} style={{ color: "#7C3AED" }} />
             <span>Plan Goal</span>
+          </button>
+
+          <button onClick={openCreateModal} className="btn btn-primary btn-sm">
+            <Plus size={14} />
+            <span>Add Task</span>
           </button>
         </div>
       </div>
 
       {error && (
-        <div className="text-xs text-red-400 bg-red-950/40 border border-red-800/40 rounded-lg p-3">
+        <div
+          className="text-xs rounded-xl p-3"
+          style={{
+            color: "#BE123C",
+            background: "#FFF1F2",
+            border: "1px solid #FECDD3",
+          }}
+        >
           {error}
         </div>
       )}
 
-      {/* Task List Container */}
-      <div className="flex flex-col gap-2.5">
+      {/* Task List */}
+      <div className="flex flex-col gap-3">
         {isLoading ? (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {[1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className="h-16 glass rounded-xl animate-pulse bg-surface/50 border border-border/40"
-              />
+              <div key={i} className="skeleton h-16" />
             ))}
           </div>
-        ) : tasks.length === 0 ? (
-          <div className="glass rounded-xl p-8 text-center flex flex-col items-center justify-center gap-2 text-muted">
-            <span className="text-3xl">📝</span>
-            <p className="text-sm font-medium">No tasks found</p>
-            <p className="text-xs text-muted/70">
-              {activeView === "all"
-                ? "Add a task using natural language above to get started."
-                : `No tasks currently in ${activeView} view.`}
+        ) : visibleTasks.length === 0 ? (
+          <div className="card empty-state">
+            <Target size={28} style={{ color: "#7C3AED" }} />
+            <h3>No tasks found</h3>
+            <p>
+              Use the natural language Quick-Add bar, Add Task button, or Plan
+              Goal to get started.
             </p>
           </div>
         ) : (
-          tasks.map((task) => {
+          visibleTasks.map((task) => {
             const isDone = task.status === "done";
             const isOverdue =
               !isDone && task.due_at && new Date(task.due_at) < new Date();
@@ -250,68 +424,88 @@ export default function TaskManager() {
             return (
               <div
                 key={task.id}
-                className={`glass rounded-xl p-3.5 transition-all border ${
-                  isDone
-                    ? "opacity-60 border-border/40"
-                    : isOverdue
-                    ? "border-red-500/40 bg-red-950/10"
-                    : "border-border/60 hover:border-primary/40"
-                }`}
+                className="card card-hover p-4 transition-all"
+                style={{
+                  opacity: isDone ? 0.72 : 1,
+                  borderColor: isOverdue ? "#FDA4AF" : undefined,
+                }}
               >
-                {/* Main Task Row */}
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start sm:items-center gap-3 flex-1 min-w-0">
                     <input
                       type="checkbox"
                       checked={isDone}
-                      onChange={() => handleToggleTaskStatus(task)}
-                      className="w-4 h-4 rounded border-border text-primary focus:ring-0 cursor-pointer"
+                      onChange={() => void handleToggleTaskStatus(task)}
+                      className="w-4 h-4 rounded accent-[#7C3AED] cursor-pointer mt-0.5 sm:mt-0"
                     />
-
                     <div className="flex flex-col min-w-0">
                       <span
-                        className={`text-sm font-medium truncate ${
-                          isDone
-                            ? "line-through text-muted"
-                            : "text-foreground"
+                        className={`text-sm font-semibold truncate ${
+                          isDone ? "line-through" : ""
                         }`}
+                        style={{
+                          color: isDone
+                            ? "var(--text-muted)"
+                            : "var(--text-primary)",
+                        }}
                       >
                         {task.title}
                       </span>
-
                       {task.description && (
-                        <span className="text-xs text-muted truncate">
+                        <span
+                          className="text-xs truncate mt-0.5"
+                          style={{ color: "var(--text-secondary)" }}
+                        >
                           {task.description}
                         </span>
                       )}
                     </div>
                   </div>
 
-                  {/* Metadata Badges & Actions */}
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    {/* Priority Badge */}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <span
-                      className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded border ${
-                        task.priority === "urgent"
-                          ? "bg-red-500/10 text-red-400 border-red-500/20"
-                          : task.priority === "high"
-                          ? "bg-amber-500/10 text-amber-400 border-amber-500/20"
-                          : task.priority === "low"
-                          ? "bg-gray-500/10 text-gray-400 border-gray-500/20"
-                          : "bg-blue-500/10 text-blue-400 border-blue-500/20"
-                      }`}
+                      className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                      style={{
+                        background: "#F5F3FF",
+                        color: "#5B21B6",
+                        border: "1px solid rgba(124, 58, 237, 0.16)",
+                      }}
                     >
+                      {getTaskCategory(task)}
+                    </span>
+
+                    <span className={`badge badge-${task.priority}`}>
                       {task.priority}
                     </span>
 
-                    {/* Due Date Badge */}
+                    {task.source === "ai_suggested" && (
+                      <span
+                        className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                        style={{ background: "#EDE9FE", color: "#6D28D9" }}
+                      >
+                        NOVA Plan
+                      </span>
+                    )}
+
+                    {task.estimate_minutes && (
+                      <span
+                        className="text-[11px] px-2 py-0.5 rounded-full"
+                        style={{
+                          background: "#F7F4FF",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        {task.estimate_minutes}m
+                      </span>
+                    )}
+
                     {task.due_at && (
                       <span
-                        className={`text-xs px-2 py-0.5 rounded ${
-                          isOverdue
-                            ? "bg-red-900/30 text-red-300 font-semibold"
-                            : "text-muted bg-surface"
-                        }`}
+                        className="text-[11px] px-2.5 py-0.5 rounded-full"
+                        style={{
+                          background: isOverdue ? "#FFF1F2" : "#F7F4FF",
+                          color: isOverdue ? "#BE123C" : "#6D28D9",
+                        }}
                       >
                         {new Date(task.due_at).toLocaleDateString(undefined, {
                           month: "short",
@@ -322,61 +516,84 @@ export default function TaskManager() {
                       </span>
                     )}
 
-                    {/* Recurrence Indicator */}
                     {task.recurrence_rule && (
-                      <span className="text-xs text-primary" title={task.recurrence_rule}>
-                        🔄
+                      <span
+                        title={task.recurrence_rule}
+                        style={{ color: "#7C3AED" }}
+                      >
+                        <Repeat size={13} />
                       </span>
                     )}
 
-                    {/* Subtask Button */}
                     <button
                       onClick={() => toggleExpand(task.id)}
-                      className="text-xs text-muted hover:text-foreground px-2 py-1 rounded bg-surface border border-border"
+                      className="btn btn-ghost btn-xs"
                     >
                       Subtasks ({completedSubtasks}/{subtaskCount})
                     </button>
 
-                    {/* Delete Action */}
                     <button
-                      onClick={() => handleDeleteTask(task.id)}
-                      className="text-muted hover:text-red-400 text-xs px-1.5 py-1"
-                      title="Delete Task"
+                      onClick={() => openEditModal(task)}
+                      title="Edit Task"
+                      className="p-1.5 rounded-lg hover:bg-[#EDE9FE]"
+                      style={{ color: "var(--text-secondary)" }}
                     >
-                      🗑
+                      <Pencil size={13} />
+                    </button>
+
+                    <button
+                      onClick={() => void handleDeleteTask(task.id)}
+                      title="Delete Task"
+                      className="p-1.5 rounded-lg hover:bg-[#FFF1F2]"
+                      style={{ color: "var(--color-danger)" }}
+                    >
+                      <Trash2 size={13} />
                     </button>
                   </div>
                 </div>
 
-                {/* Subtasks Accordion Panel */}
                 {isExpanded && (
-                  <div className="mt-3 pt-3 border-t border-border/40 pl-6 flex flex-col gap-2">
+                  <div
+                    className="mt-3 pt-3 pl-7 flex flex-col gap-2"
+                    style={{ borderTop: "1px solid var(--border-subtle)" }}
+                  >
                     {task.subtasks && task.subtasks.length > 0 ? (
                       <div className="space-y-1.5">
                         {task.subtasks.map((sub) => (
                           <div
                             key={sub.id}
-                            className="flex items-center gap-2 text-xs text-foreground py-0.5"
+                            className="flex items-center gap-2 text-xs py-0.5"
                           >
                             <input
                               type="checkbox"
                               checked={sub.status === "done"}
                               onChange={() =>
-                                handleToggleSubtask(task.id, sub.id, sub.status)
+                                void handleToggleSubtask(
+                                  task.id,
+                                  sub.id,
+                                  sub.status
+                                )
                               }
-                              className="w-3.5 h-3.5 rounded border-border text-primary cursor-pointer"
+                              className="w-3.5 h-3.5 rounded accent-[#7C3AED] cursor-pointer"
                             />
                             <span
                               className={
-                                sub.status === "done"
-                                  ? "line-through text-muted"
-                                  : "text-foreground"
+                                sub.status === "done" ? "line-through" : ""
                               }
+                              style={{
+                                color:
+                                  sub.status === "done"
+                                    ? "var(--text-muted)"
+                                    : "var(--text-primary)",
+                              }}
                             >
                               {sub.title}
                             </span>
                             {sub.estimate_minutes && (
-                              <span className="text-[10px] text-muted">
+                              <span
+                                className="text-[10px]"
+                                style={{ color: "var(--text-muted)" }}
+                              >
                                 ({sub.estimate_minutes}m)
                               </span>
                             )}
@@ -384,10 +601,14 @@ export default function TaskManager() {
                         ))}
                       </div>
                     ) : (
-                      <p className="text-xs text-muted italic">No subtasks yet.</p>
+                      <p
+                        className="text-xs italic"
+                        style={{ color: "var(--text-muted)" }}
+                      >
+                        No subtasks yet.
+                      </p>
                     )}
 
-                    {/* Inline Add Subtask Input */}
                     <div className="flex gap-2 mt-1">
                       <input
                         type="text"
@@ -399,17 +620,18 @@ export default function TaskManager() {
                           }))
                         }
                         onKeyDown={(e) => {
-                          if (e.key === "Enter") handleAddSubtask(task.id);
+                          if (e.key === "Enter") void handleAddSubtask(task.id);
                         }}
                         placeholder="Add a subtask..."
-                        className="bg-surface border border-border rounded px-2.5 py-1 text-xs text-foreground flex-1 focus:outline-none"
+                        className="input py-1.5 text-xs flex-1"
                       />
                       <button
-                        onClick={() => handleAddSubtask(task.id)}
+                        onClick={() => void handleAddSubtask(task.id)}
                         disabled={!newSubtaskTitle[task.id]?.trim()}
-                        className="bg-primary/20 hover:bg-primary/30 text-primary font-medium text-xs px-3 py-1 rounded transition-colors disabled:opacity-40"
+                        className="btn btn-primary btn-xs"
                       >
-                        + Add
+                        <Plus size={12} />
+                        Add
                       </button>
                     </div>
                   </div>
@@ -420,14 +642,177 @@ export default function TaskManager() {
         )}
       </div>
 
-      {/* Goal Planner Modal */}
       {showGoalPlanner && (
         <TaskGoalPlanner
           onTasksCreated={(newGoals) => {
             setTasks((prev) => [...newGoals, ...prev]);
+            void syncWorkspaceTasks();
+            toast({ title: "Goal plan added to tasks", variant: "success" });
           }}
           onClose={() => setShowGoalPlanner(false)}
         />
+      )}
+
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="card max-w-md w-full p-6 fade-in">
+            <div className="flex items-center justify-between mb-4">
+              <h3
+                className="text-base font-bold"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {editingTask ? "Edit Task" : "Create Task"}
+              </h3>
+              <button
+                onClick={() => setModalOpen(false)}
+                aria-label="Close modal"
+                style={{ color: "var(--text-muted)" }}
+              >
+                <X size={17} />
+              </button>
+            </div>
+            <form
+              onSubmit={handleSaveTaskModal}
+              className="flex flex-col gap-3.5"
+            >
+              <div>
+                <label
+                  className="block text-xs font-semibold mb-1"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="input"
+                />
+              </div>
+              <div>
+                <label
+                  className="block text-xs font-semibold mb-1"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Description
+                </label>
+                <textarea
+                  rows={2}
+                  value={editDesc}
+                  onChange={(e) => setEditDesc(e.target.value)}
+                  className="input resize-none"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label
+                    className="block text-xs font-semibold mb-1"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Priority
+                  </label>
+                  <select
+                    value={editPriority}
+                    onChange={(e) =>
+                      setEditPriority(e.target.value as TaskPriority)
+                    }
+                    className="input py-1.5 text-xs"
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="urgent">Urgent</option>
+                  </select>
+                </div>
+                <div>
+                  <label
+                    className="block text-xs font-semibold mb-1"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Status
+                  </label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) =>
+                      setEditStatus(e.target.value as TaskStatus)
+                    }
+                    className="input py-1.5 text-xs"
+                  >
+                    <option value="todo">Pending</option>
+                    <option value="in_progress">In Progress</option>
+                    <option value="done">Completed</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
+                </div>
+                <div>
+                  <label
+                    className="block text-xs font-semibold mb-1"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Est. (m)
+                  </label>
+                  <input
+                    type="number"
+                    value={editEstimate}
+                    onChange={(e) => setEditEstimate(e.target.value)}
+                    className="input py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label
+                    className="block text-xs font-semibold mb-1"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Category
+                  </label>
+                  <select
+                    value={editCategory}
+                    onChange={(e) =>
+                      setEditCategory(e.target.value as TaskCategory)
+                    }
+                    className="input py-1.5 text-xs"
+                  >
+                    <option value="Work">Work</option>
+                    <option value="Study">Study</option>
+                    <option value="Personal">Personal</option>
+                    <option value="Meeting">Meeting</option>
+                    <option value="Project">Project</option>
+                    <option value="General">General</option>
+                  </select>
+                </div>
+                <div>
+                  <label
+                    className="block text-xs font-semibold mb-1"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Deadline
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={editDueAt}
+                    onChange={(e) => setEditDueAt(e.target.value)}
+                    className="input text-xs"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="btn btn-ghost btn-sm"
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary btn-sm">
+                  {editingTask ? "Save Changes" : "Create Task"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

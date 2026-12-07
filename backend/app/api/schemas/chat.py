@@ -49,11 +49,51 @@ class ConversationDetailResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class ChatRequest(BaseModel):
-    """Request body for POST /chat/stream."""
+class ChatAttachmentInput(BaseModel):
+    """Optional uploaded file context attached to a chat turn."""
 
-    message: str = Field(..., min_length=1, max_length=8000, description="User message text")
+    name: str = Field(..., min_length=1, max_length=255)
+    content: str = Field(default="", max_length=20000)
+    mime_type: str | None = Field(default=None, max_length=100)
+    data_base64: str | None = Field(default=None, max_length=6_000_000)
+
+
+class ChatRequest(BaseModel):
+    """Request body for POST /chat/stream and POST /api/chat."""
+
+    message: str = Field(..., min_length=1, max_length=20000, description="User message text")
     conversation_id: str | None = Field(None, description="Continue an existing conversation")
+    memory_context: list[str] | None = Field(
+        default=None,
+        max_length=20,
+        description="User-approved memory snippets injected into internal system context only",
+    )
+    attachments: list[ChatAttachmentInput] | None = Field(
+        default=None,
+        max_length=5,
+        description="Optional uploaded document snippets or PDFs for the current turn",
+    )
+
+
+class ChatSyncMetadata(BaseModel):
+    """Metadata returned with a synchronous AI chat response."""
+
+    model: str
+    provider: str = "gemini"
+    tokens_prompt: int = 0
+    tokens_completion: int = 0
+    total_tokens: int = 0
+    finish_reason: str = "stop"
+    latency_ms: int
+
+
+class ChatSyncResponse(BaseModel):
+    """Response body for POST /api/chat."""
+
+    conversation_id: str
+    user_message: str
+    response: str
+    metadata: ChatSyncMetadata
 
 
 class ConversationUpdateRequest(BaseModel):

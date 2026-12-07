@@ -39,6 +39,9 @@ class MockLLMProvider(LLMProvider):
     Useful for development, testing, and running without API keys.
     """
 
+    provider_name = "mock"
+    model_name = "mock-v1"
+
     async def complete(
         self,
         messages: list[ChatMessage],

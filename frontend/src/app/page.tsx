@@ -2,8 +2,25 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { checkHealth, type HealthResponse, ApiClientError } from "@/lib/api-client";
+import {
+  ArrowRight,
+  BookOpen,
+  Brain,
+  Calendar,
+  CheckSquare,
+  FlaskConical,
+  MessageSquare,
+  ShieldCheck,
+  Sparkles,
+  Workflow,
+} from "lucide-react";
+import {
+  checkHealth,
+  type HealthResponse,
+  ApiClientError,
+} from "@/lib/api-client";
 import { useAuth } from "@/contexts/auth-context";
+import NovaMascot from "@/components/nova/nova-mascot";
 
 type ConnectionStatus = "checking" | "connected" | "disconnected";
 
@@ -17,132 +34,279 @@ export default function HomePage() {
     const check = async () => {
       try {
         const data = await checkHealth();
-        if (mounted) { setHealth(data); setStatus("connected"); }
+        if (mounted) {
+          setHealth(data);
+          setStatus("connected");
+        }
       } catch (err) {
-        if (err instanceof ApiClientError) console.error("API error:", err.detail);
+        if (err instanceof ApiClientError) {
+          console.error("API error:", err.detail);
+        }
         if (mounted) setStatus("disconnected");
       }
     };
     void check();
     const interval = setInterval(check, 30000);
-    return () => { mounted = false; clearInterval(interval); };
+    return () => {
+      mounted = false;
+      clearInterval(interval);
+    };
   }, []);
 
+  const features = [
+    {
+      Icon: MessageSquare,
+      label: "NOVA AI Assistant",
+      desc: "Top-bar access & streaming workspace chat with file context",
+      href: "/dashboard/chat",
+    },
+    {
+      Icon: CheckSquare,
+      label: "Tasks & Deadlines",
+      desc: "Natural language capture, subtasks, and goal decomposition",
+      href: "/dashboard/tasks",
+    },
+    {
+      Icon: Calendar,
+      label: "Planner",
+      desc: "Monthly, weekly & daily study schedule and goal deadlines",
+      href: "/dashboard/planner",
+    },
+    {
+      Icon: BookOpen,
+      label: "Personal Library",
+      desc: "Upload PDFs & DOCX, write notes, organize folders, and summarize",
+      href: "/dashboard/library",
+    },
+    {
+      Icon: Brain,
+      label: "Personal Memory",
+      desc: "User-approved context, goals, and preferences under your control",
+      href: "/dashboard/memory",
+    },
+    {
+      Icon: FlaskConical,
+      label: "Sandbox",
+      desc: "Interactive prompt & tool experiments with live diagnostics",
+      href: "/dashboard/sandbox",
+    },
+    {
+      Icon: Workflow,
+      label: "Automations",
+      desc: "Create active or paused workflows and inspect execution logs",
+      href: "/dashboard/automations",
+    },
+    {
+      Icon: ShieldCheck,
+      label: "Settings & Privacy",
+      desc: "HttpOnly JWT sessions, security controls, and local privacy",
+      href: "/dashboard/settings",
+    },
+  ];
+
   return (
-    <div className="min-h-screen flex flex-col" style={{ background: "var(--bg-base)", color: "var(--text-primary)" }}>
-      {/* NAV */}
-      <nav style={{ background: "rgba(13,17,23,0.9)", borderBottom: "1px solid var(--border-subtle)", backdropFilter: "blur(16px)" }} className="sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center glow" style={{ background: "rgba(99,102,241,0.15)", border: "1px solid rgba(99,102,241,0.3)" }}>
-              <svg className="w-4 h-4" style={{ color: "var(--brand-400)" }} fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" />
-              </svg>
+    <div
+      className="min-h-screen flex flex-col"
+      style={{ background: "#FFFFFF", color: "var(--text-primary)" }}
+    >
+      {/* Top Bar */}
+      <nav
+        className="sticky top-0 z-30"
+        style={{
+          background: "rgba(255, 255, 255, 0.92)",
+          borderBottom: "1px solid var(--border-subtle)",
+          backdropFilter: "blur(14px)",
+        }}
+      >
+        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-3">
+            <div
+              className="w-9 h-9 rounded-xl flex items-center justify-center glow"
+              style={{
+                background: "linear-gradient(135deg, #7C3AED 0%, #8B5CF6 100%)",
+                color: "#FFFFFF",
+              }}
+            >
+              <Sparkles size={17} />
             </div>
-            <span className="font-bold text-base tracking-tight text-gradient">AGEIS</span>
-          </div>
+            <div>
+              <span className="font-bold text-base tracking-tight text-gradient">
+                NOVA
+              </span>
+              <span
+                className="hidden sm:inline-block ml-2 text-[11px] font-medium px-2.5 py-0.5 rounded-full"
+                style={{
+                  background: "#F3EEFF",
+                  color: "#6D28D9",
+                  border: "1px solid rgba(124, 58, 237, 0.16)",
+                }}
+              >
+                Your Personal AI Assistant
+              </span>
+            </div>
+          </Link>
 
           <div className="flex items-center gap-3">
-            {/* API status pill */}
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1 rounded-full text-xs" style={{ background: "var(--bg-elevated)", border: "1px solid var(--border-subtle)", color: "var(--text-secondary)" }}>
-              <span className={`status-dot ${status === "connected" ? "online" : status === "disconnected" ? "offline" : "loading"}`} />
-              {status === "connected" ? `API · ${health?.status ?? "ok"}` : status === "checking" ? "Connecting…" : "API offline"}
+            <div
+              className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full text-xs"
+              style={{
+                background: "#F7F4FF",
+                border: "1px solid var(--border-subtle)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <span
+                className={`status-dot ${
+                  status === "connected"
+                    ? "online"
+                    : status === "disconnected"
+                      ? "offline"
+                      : "loading"
+                }`}
+              />
+              {status === "connected"
+                ? `Backend · ${health?.status ?? "ok"}`
+                : status === "checking"
+                  ? "Checking service…"
+                  : "Backend offline"}
             </div>
 
-            {!authLoading && (
-              user ? (
-                <Link href="/dashboard" className="btn btn-primary btn-sm">Dashboard →</Link>
+            {!authLoading &&
+              (user ? (
+                <Link href="/dashboard" className="btn btn-primary btn-sm">
+                  Open Workspace
+                  <ArrowRight size={14} />
+                </Link>
               ) : (
                 <>
-                  <Link href="/login" className="btn btn-ghost btn-sm">Sign in</Link>
-                  <Link href="/register" className="btn btn-primary btn-sm">Get Started</Link>
+                  <Link href="/login" className="btn btn-ghost btn-sm">
+                    Sign in
+                  </Link>
+                  <Link href="/register" className="btn btn-primary btn-sm">
+                    Get Started
+                  </Link>
                 </>
-              )
-            )}
+              ))}
           </div>
         </div>
       </nav>
 
-      {/* HERO */}
-      <main className="flex-1 flex flex-col items-center justify-center px-6 py-20 text-center relative overflow-hidden">
-        {/* Background blobs */}
-        <div className="absolute inset-0 pointer-events-none overflow-hidden">
-          <div className="absolute top-1/3 left-1/4 w-[500px] h-[500px] rounded-full blur-3xl" style={{ background: "rgba(99,102,241,0.06)" }} />
-          <div className="absolute bottom-1/4 right-1/4 w-[400px] h-[400px] rounded-full blur-3xl" style={{ background: "rgba(139,92,246,0.05)" }} />
-        </div>
-
-        <div className="relative z-10 max-w-3xl mx-auto">
-          {/* Logo */}
-          <div className="mb-8 animate-float flex justify-center">
-            <div className="w-16 h-16 rounded-2xl flex items-center justify-center glow" style={{ background: "rgba(99,102,241,0.12)", border: "1px solid rgba(99,102,241,0.25)" }}>
-              <svg className="w-8 h-8" style={{ color: "var(--brand-400)" }} fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.455 2.456L21.75 6l-1.036.259a3.375 3.375 0 0 0-2.455 2.456Z" />
-              </svg>
+      {/* Hero */}
+      <main
+        className="flex-1 flex flex-col items-center justify-center px-6 py-14 md:py-20"
+        style={{
+          background:
+            "radial-gradient(ellipse 80% 50% at 50% 0%, #F5F3FF 0%, #FFFFFF 65%)",
+        }}
+      >
+        <div className="max-w-5xl mx-auto w-full text-center">
+          <div className="flex justify-center mb-5">
+            <div className="animate-float">
+              <NovaMascot size={108} />
             </div>
           </div>
 
-          {/* Version badge */}
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs mb-6" style={{ background: "rgba(99,102,241,0.1)", border: "1px solid rgba(99,102,241,0.2)", color: "var(--brand-400)" }}>
-            <span className="status-dot online" style={{ width: 5, height: 5 }} />
-            Phase 4 Live — AI Chat &amp; Tasks
+          <div
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold mb-5"
+            style={{
+              background: "#F3EEFF",
+              border: "1px solid rgba(124, 58, 237, 0.2)",
+              color: "#6D28D9",
+            }}
+          >
+            <Sparkles size={13} />
+            NOVA · Your Personal AI Assistant
           </div>
 
-          <h1 className="text-5xl sm:text-6xl font-bold tracking-tight mb-5">
-            <span className="text-gradient">AGEIS</span>
+          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mb-4 leading-[1.12]">
+            A calmer, smarter workspace with{" "}
+            <span className="text-gradient">NOVA AI</span>
           </h1>
-          <p className="text-lg sm:text-xl mb-4" style={{ color: "var(--text-primary)", fontWeight: 500 }}>
-            AI-Guided Executive Intelligence System
-          </p>
-          <p className="text-sm sm:text-base mb-10 max-w-xl mx-auto leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-            Streaming AI chat, natural language task management, goal decomposition, and intelligent deadline tracking — all in one focused workspace.
+
+          <p
+            className="text-base sm:text-lg mb-8 max-w-2xl mx-auto leading-relaxed"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            Organize your tasks, plan study and project schedules, build a
+            personal document library, and ask NOVA anything from anywhere in
+            your workspace.
           </p>
 
-          {/* CTAs */}
-          <div className="flex flex-wrap items-center justify-center gap-4 mb-16">
-            {!authLoading && (
-              user ? (
-                <Link href="/dashboard" className="btn btn-primary" style={{ padding: "12px 28px", fontSize: 15 }}>
-                  Open Dashboard →
+          <div className="flex flex-wrap items-center justify-center gap-3.5 mb-14">
+            {!authLoading &&
+              (user ? (
+                <Link
+                  href="/dashboard"
+                  className="btn btn-primary px-7 py-3 text-sm"
+                >
+                  Open Home Dashboard
+                  <ArrowRight size={16} />
                 </Link>
               ) : (
                 <>
-                  <Link href="/register" className="btn btn-primary" style={{ padding: "12px 28px", fontSize: 15 }}>
-                    Get Started Free
+                  <Link
+                    href="/register"
+                    className="btn btn-primary px-7 py-3 text-sm"
+                  >
+                    Create Free Workspace
+                    <ArrowRight size={16} />
                   </Link>
-                  <Link href="/login" className="btn btn-ghost" style={{ padding: "12px 28px", fontSize: 15 }}>
+                  <Link
+                    href="/login"
+                    className="btn btn-ghost px-7 py-3 text-sm"
+                  >
                     Sign In
                   </Link>
                 </>
-              )
-            )}
+              ))}
           </div>
 
-          {/* Feature grid */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {[
-              { icon: "💬", label: "AI Chat", desc: "SSE streaming", status: "Live", href: "/dashboard" },
-              { icon: "📋", label: "Task Manager", desc: "NL quick-add", status: "Live", href: "/dashboard" },
-              { icon: "📄", label: "Documents", desc: "RAG pipeline", status: "Phase 5", href: "#" },
-              { icon: "🧠", label: "Memory", desc: "Context store", status: "Phase 6", href: "#" },
-            ].map((f) => (
-              <Link key={f.label} href={f.href} className="card card-hover p-4 text-left flex flex-col gap-3 fade-in" style={{ cursor: f.href === "#" ? "default" : "pointer" }}>
-                <span className="text-2xl">{f.icon}</span>
-                <div>
-                  <div className="text-sm font-semibold mb-0.5" style={{ color: "var(--text-primary)" }}>{f.label}</div>
-                  <div className="text-xs" style={{ color: "var(--text-muted)" }}>{f.desc}</div>
+          {/* Capability Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-left">
+            {features.map(({ Icon, label, desc, href }) => (
+              <Link
+                key={label}
+                href={user ? href : "/login"}
+                className="card card-hover p-5 flex flex-col gap-3 fade-in"
+              >
+                <div
+                  className="w-10 h-10 rounded-xl flex items-center justify-center"
+                  style={{
+                    background: "#F3EEFF",
+                    color: "#7C3AED",
+                  }}
+                >
+                  <Icon size={18} />
                 </div>
-                <span className="text-xs font-mono" style={{ color: f.status === "Live" ? "var(--brand-400)" : "var(--text-muted)" }}>
-                  {f.status === "Live" ? "✓ " : ""}{f.status}
-                </span>
+                <div>
+                  <div
+                    className="text-sm font-semibold mb-1"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    {label}
+                  </div>
+                  <div
+                    className="text-xs leading-relaxed"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {desc}
+                  </div>
+                </div>
               </Link>
             ))}
           </div>
         </div>
       </main>
 
-      {/* FOOTER */}
-      <footer className="py-4 text-center text-xs" style={{ color: "var(--text-muted)", borderTop: "1px solid var(--border-subtle)" }}>
-        AGEIS v0.1.0 — Phases 1–4 complete · Built with FastAPI + Next.js
+      <footer
+        className="py-5 px-6 text-center text-xs"
+        style={{
+          background: "#F7F4FF",
+          color: "var(--text-muted)",
+          borderTop: "1px solid var(--border-subtle)",
+        }}
+      >
+        NOVA — Your Personal AI Assistant · Built for calm, focused productivity
       </footer>
     </div>
   );

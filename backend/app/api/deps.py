@@ -68,3 +68,10 @@ def get_llm_provider(settings: Settings = Depends(get_settings)) -> LLMProvider:
     # Default: mock (works offline, no API key needed)
     from app.services.llm.mock import MockLLMProvider
     return MockLLMProvider()
+
+
+def get_gemini_provider(settings: Settings = Depends(get_settings)) -> LLMProvider:
+    """Return the dedicated reusable Gemini service instance."""
+    from app.services.llm.gemini_provider import GeminiProvider
+
+    return GeminiProvider(settings)

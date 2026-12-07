@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -16,6 +16,7 @@ class ChatMessage:
 
     role: str  # "system", "user", "assistant"
     content: str
+    attachments: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass

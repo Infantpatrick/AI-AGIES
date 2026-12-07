@@ -1,26 +1,77 @@
 "use client";
 
-import { KeyboardEvent, useRef, useState } from "react";
-import { Send } from "lucide-react";
+import { KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUp, Mic, MicOff, Paperclip, Plus, X } from "lucide-react";
+import { extractReadableText } from "@/lib/library-db";
+import { useToast } from "@/contexts/toast-context";
 
-interface ChatInputProps {
-  onSend: (message: string) => void;
-  disabled?: boolean;
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  extractedText: string;
+  mimeType?: string;
+  dataBase64?: string;
 }
 
-export default function ChatInput({ onSend, disabled = false }: ChatInputProps) {
+const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const commaIdx = result.indexOf(",");
+      resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("Read failed"));
+    reader.readAsDataURL(file);
+  });
+}
+
+interface ChatInputProps {
+  onSend: (message: string, attachments: ChatAttachment[]) => void;
+  disabled?: boolean;
+  variant?: "hero" | "docked";
+  autoStartVoice?: boolean;
+}
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  interimResults: boolean;
+  onresult:
+    | ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void)
+    | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+export default function ChatInput({
+  onSend,
+  disabled = false,
+  variant = "hero",
+  autoStartVoice = false,
+}: ChatInputProps) {
+  const { toast } = useToast();
   const [text, setText] = useState("");
   const [focused, setFocused] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
 
-  const canSend = text.trim().length > 0 && !disabled;
+  const canSend =
+    (text.trim().length > 0 || attachments.length > 0) && !disabled;
 
-  /* ── Core handlers (behavior unchanged) ─────────────────── */
   const handleSend = () => {
     const trimmed = text.trim();
-    if (!trimmed || disabled) return;
-    onSend(trimmed);
+    if ((!trimmed && attachments.length === 0) || disabled) return;
+    onSend(trimmed || "Please analyze the attached file(s).", attachments);
     setText("");
+    setAttachments([]);
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
@@ -40,41 +91,152 @@ export default function ChatInput({ onSend, disabled = false }: ChatInputProps) 
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   };
 
-  /* ── Derived style values ────────────────────────────────── */
-  const containerBorder = focused
-    ? "1px solid rgba(99,102,241,0.65)"
-    : "1px solid var(--border-muted)";
+  const handleFilesSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
 
-  const containerShadow = focused
-    ? "0 0 0 3px rgba(99,102,241,0.12), 0 2px 12px rgba(0,0,0,0.25)"
-    : "0 2px 8px rgba(0,0,0,0.18)";
+    const parsed: ChatAttachment[] = [];
+    for (const f of files) {
+      if (f.size > MAX_ATTACHMENT_BYTES) {
+        toast({
+          title: "File too large",
+          description: `${f.name} exceeds the 4 MB limit.`,
+          variant: "error",
+        });
+        continue;
+      }
+      const extractedText = await extractReadableText(f);
+      let dataBase64: string | undefined;
+      if (f.name.toLowerCase().endsWith(".pdf") && !extractedText) {
+        try {
+          dataBase64 = await readFileAsBase64(f);
+        } catch {
+          // ignore read error; fallback to metadata
+        }
+      }
+      parsed.push({
+        id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: f.name,
+        sizeBytes: f.size,
+        extractedText,
+        mimeType: f.type || (f.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : undefined),
+        dataBase64,
+      });
+    }
+    setAttachments((prev) => [...prev, ...parsed]);
+    e.target.value = "";
+  };
+
+  const toggleVoice = useCallback(() => {
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+
+    const win = window as unknown as {
+      SpeechRecognition?: new () => BrowserSpeechRecognition;
+      webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+    };
+    const SpeechRec = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      toast({
+        title: "Voice input unavailable",
+        description:
+          "Your browser does not support Speech Recognition; type your message instead.",
+        variant: "info",
+      });
+      return;
+    }
+
+    const rec = new SpeechRec();
+    rec.lang = "en-US";
+    rec.interimResults = false;
+    rec.onresult = (ev) => {
+      const transcript = ev.results?.[0]?.[0]?.transcript ?? "";
+      if (transcript) {
+        setText((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    setListening(true);
+    rec.start();
+  }, [listening, toast]);
+
+  const voiceAutoTriggeredRef = useRef(false);
+  useEffect(() => {
+    if (!autoStartVoice || voiceAutoTriggeredRef.current) return;
+    voiceAutoTriggeredRef.current = true;
+    const t = setTimeout(() => {
+      toggleVoice();
+    }, 150);
+    return () => clearTimeout(t);
+  }, [autoStartVoice, toggleVoice]);
+
+  const isHero = variant === "hero";
 
   return (
     <div
-      style={{
-        padding: "14px 20px 16px",
-        borderTop: "1px solid var(--border-subtle)",
-        background: "var(--bg-surface)",
-        flexShrink: 0,
-      }}
+      className={isHero ? "w-full" : "w-full px-4 sm:px-6 pb-5 pt-2 shrink-0"}
     >
-      {/* ── Composer container ──────────────────────────────── */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept=".pdf,.docx,.doc,.txt,.md,.csv,.json"
+        onChange={(e) => void handleFilesSelected(e)}
+        className="hidden"
+      />
+
       <div
+        className="w-full max-w-[740px] mx-auto transition-all"
         style={{
-          maxWidth: 768,
-          margin: "0 auto",
-          display: "flex",
-          alignItems: "flex-end",
-          gap: 10,
-          background: "var(--bg-elevated)",
-          border: containerBorder,
-          borderRadius: 14,
-          padding: "10px 10px 10px 16px",
-          transition: "border-color 0.2s ease, box-shadow 0.2s ease",
-          boxShadow: containerShadow,
-          position: "relative",
+          background: "#FFFFFF",
+          border: focused
+            ? "1.5px solid #7C3AED"
+            : "1px solid rgba(109, 40, 217, 0.22)",
+          borderRadius: 20,
+          padding: isHero ? "16px 16px 12px 20px" : "12px 14px 10px 18px",
+          boxShadow: focused
+            ? "0 12px 34px rgba(109, 40, 217, 0.14)"
+            : "0 10px 30px rgba(109, 40, 217, 0.08)",
         }}
       >
+        {/* Attached files */}
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mb-2.5">
+            {attachments.map((att) => (
+              <span
+                key={att.id}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium"
+                style={{
+                  background: "#F3EEFF",
+                  color: "#5B21B6",
+                  border: "1px solid rgba(124, 58, 237, 0.2)",
+                }}
+              >
+                <Paperclip size={11} />
+                <span className="max-w-[180px] truncate">{att.name}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAttachments((prev) =>
+                      prev.filter((a) => a.id !== att.id)
+                    )
+                  }
+                  aria-label={`Remove ${att.name}`}
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
         {/* Textarea */}
         <textarea
           ref={textareaRef}
@@ -85,141 +247,80 @@ export default function ChatInput({ onSend, disabled = false }: ChatInputProps) 
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           disabled={disabled}
-          placeholder={
-            disabled
-              ? "AGEIS is responding…"
-              : "Ask AGEIS anything…"
-          }
-          rows={1}
+          placeholder={disabled ? "NOVA is responding…" : "Ask Anything"}
+          rows={isHero ? 2 : 1}
           style={{
-            flex: 1,
+            width: "100%",
             resize: "none",
             border: "none",
             outline: "none",
             background: "transparent",
             color: "var(--text-primary)",
-            fontSize: "0.9rem",
-            lineHeight: 1.65,
+            fontSize: "0.95rem",
+            lineHeight: 1.55,
             fontFamily: "inherit",
-            padding: "2px 0",
             maxHeight: 160,
             overflowY: "auto",
-            /* Placeholder colour via global CSS fallback; handled inline below */
           }}
         />
 
-        {/* Send button */}
-        <button
-          onClick={handleSend}
-          disabled={!canSend}
-          title={canSend ? "Send message (Enter)" : disabled ? "Generating…" : "Type a message"}
-          style={{
-            flexShrink: 0,
-            width: 38,
-            height: 38,
-            borderRadius: 10,
-            border: "none",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            cursor: canSend ? "pointer" : "default",
-            transition: "background 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease, opacity 0.18s ease",
-            /* Active state colour */
-            background: canSend
-              ? "linear-gradient(135deg, var(--brand-500), rgba(139,92,246,0.9))"
-              : "transparent",
-            boxShadow: canSend ? "0 2px 10px rgba(99,102,241,0.35)" : "none",
-            color: canSend ? "white" : "var(--text-muted)",
-            opacity: disabled && !text.trim() ? 0.45 : 1,
-          }}
-          onMouseEnter={(e) => {
-            if (!canSend) return;
-            e.currentTarget.style.boxShadow = "0 4px 16px rgba(99,102,241,0.5)";
-            e.currentTarget.style.transform = "translateY(-1px)";
-          }}
-          onMouseLeave={(e) => {
-            if (!canSend) return;
-            e.currentTarget.style.boxShadow = "0 2px 10px rgba(99,102,241,0.35)";
-            e.currentTarget.style.transform = "translateY(0)";
-          }}
-          onMouseDown={(e) => {
-            if (!canSend) return;
-            e.currentTarget.style.transform = "translateY(0) scale(0.94)";
-          }}
-          onMouseUp={(e) => {
-            if (!canSend) return;
-            e.currentTarget.style.transform = "translateY(-1px) scale(1)";
-          }}
-        >
-          {disabled ? (
-            /* Spinner while generating */
-            <span
-              style={{
-                width: 16,
-                height: 16,
-                borderRadius: "50%",
-                border: "2px solid rgba(99,102,241,0.3)",
-                borderTopColor: "var(--brand-400)",
-                display: "inline-block",
-                animation: "spin 0.75s linear infinite",
-              }}
-            />
-          ) : (
-            <Send
-              size={16}
-              style={{
-                transform: "translateX(1px)",
-                transition: "transform 0.15s ease",
-              }}
-            />
-          )}
-        </button>
-      </div>
+        {/* Bottom row: + and Mic on left, Purple ↑ circle on right */}
+        <div className="flex items-center justify-between pt-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={disabled}
+              title="Attach files (PDF, DOCX, TXT, MD)"
+              aria-label="Attach files"
+              className="w-8 h-8 rounded-full flex items-center justify-center transition-colors hover:bg-[#F3EEFF]"
+              style={{ color: "#3B3154" }}
+            >
+              <Plus size={18} />
+            </button>
 
-      {/* ── Keyboard hint ───────────────────────────────────── */}
-      <div
-        style={{
-          maxWidth: 768,
-          margin: "8px auto 0",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 10,
-          userSelect: "none",
-        }}
-      >
-        <span style={{ fontSize: 11, color: "var(--text-muted)", opacity: 0.7, letterSpacing: "0.01em" }}>
-          <Kbd>↵</Kbd> Send
-        </span>
-        <span style={{ fontSize: 11, color: "var(--text-muted)", opacity: 0.4 }}>·</span>
-        <span style={{ fontSize: 11, color: "var(--text-muted)", opacity: 0.7, letterSpacing: "0.01em" }}>
-          <Kbd>⇧ ↵</Kbd> New line
-        </span>
+            <button
+              type="button"
+              onClick={toggleVoice}
+              disabled={disabled}
+              title={listening ? "Stop listening" : "Voice input"}
+              aria-label="Voice input"
+              className="w-8 h-8 rounded-full flex items-center justify-center transition-colors hover:bg-[#F3EEFF]"
+              style={{
+                background: listening ? "#EDE9FE" : "transparent",
+                color: listening ? "#6D28D9" : "#3B3154",
+              }}
+            >
+              {listening ? <MicOff size={16} /> : <Mic size={17} />}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleSend}
+            disabled={!canSend}
+            aria-label="Send message"
+            title={canSend ? "Send message (Enter)" : "Type a message"}
+            className="w-9 h-9 rounded-full flex items-center justify-center transition-all shrink-0"
+            style={{
+              background: canSend
+                ? "linear-gradient(135deg, #6D28D9 0%, #7C3AED 100%)"
+                : "#C4B5FD",
+              color: "#FFFFFF",
+              cursor: canSend ? "pointer" : "default",
+              boxShadow: canSend
+                ? "0 4px 12px rgba(109, 40, 217, 0.28)"
+                : "none",
+            }}
+          >
+            {disabled ? (
+              <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+            ) : (
+              <ArrowUp size={17} strokeWidth={2.4} />
+            )}
+          </button>
+        </div>
       </div>
     </div>
-  );
-}
-
-/* ── Tiny kbd badge helper ───────────────────────────────── */
-function Kbd({ children }: { children: React.ReactNode }) {
-  return (
-    <kbd
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        padding: "1px 5px",
-        borderRadius: 4,
-        fontSize: 10,
-        fontFamily: "inherit",
-        fontWeight: 600,
-        background: "rgba(99,102,241,0.08)",
-        border: "1px solid rgba(99,102,241,0.18)",
-        color: "var(--text-muted)",
-        marginRight: 4,
-        lineHeight: 1.5,
-      }}
-    >
-      {children}
-    </kbd>
   );
 }
